@@ -1,0 +1,12 @@
+ID,Name,Base,Country,Category,Length,LongestStraight,ElevationDiff,Altitude,MinTimeH,MinTimeM,MinTimeS,MaxTimeH,MaxTimeM,MaxTimeS,LayoutNumber,IsReverse,PitLaneDelta,IsOval,NumCorners,NoRain
+90001,Autumn Ring,9001,0,original,2950,0,0,0,0,0,0,0,0,0,1,0,0,0,,0
+90002,Autumn Ring Reverse,9001,0,original,2950,0,0,0,0,0,0,0,0,0,2,1,0,0,,0
+90003,Autumn Ring - Mini,9001,0,original,1285,0,0,0,0,0,0,0,0,0,3,0,0,0,,0
+90004,Autumn Ring - Mini Reverse,9001,0,original,1285,0,0,0,0,0,0,0,0,0,4,1,0,0,,0
+90005,Autumn Ring - East,9001,0,original,5323,0,0,0,0,0,0,0,0,0,5,0,0,0,,0
+90006,Autumn Ring - East Reverse,9001,0,original,5323,0,0,0,0,0,0,0,0,0,6,1,0,0,,0
+90007,Autumn Ring - West,9001,0,original,6350,0,0,0,0,0,0,0,0,0,7,0,0,0,,0
+90008,Autumn Ring - West Reverse,9001,0,original,6350,0,0,0,0,0,0,0,0,0,8,1,0,0,,0
+90009,Autumn Ring - GP,9001,0,original,8723,0,0,0,0,0,0,0,0,0,9,0,0,0,,0
+90010,Autumn Ring - GP Reverse,9001,0,original,8723,0,0,0,0,0,0,0,0,0,10,1,0,0,,0
+90011,SUGO International Racing Course,9002,0,circuit,3586,0,0,0,0,0,0,0,0,0,1,0,0,0,,0

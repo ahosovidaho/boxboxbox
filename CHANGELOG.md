@@ -2,6 +2,12 @@
 
 ## BOXBOXBOX 0.8.0-fork1 – rozpracováno
 
+- **GT7 1.73: Autumn Ring a SUGO v katalogu tratí.** Databáze gt7info je zatím nemá, proto
+  doplněk `data/course_extra.csv` (+ `crsbase_extra.csv`): Autumn Ring, Mini, East, West, GP,
+  každá i obráceně (délky traxion.gg / GTPlanet, shodné s webem šampionátu), SUGO 3 586 m.
+  Až je databáze přidá, má přednost její záznam. Oprava databáze: U9 Xtreme '26 je Yangwang,
+  ne Xiaomi.
+
 - **Trénink 13. 12. – opravy z dat.**
   - Kolo z jiné varianty trati se po startu z boxu už nezapočítá pod uloženou tratí: kolo do
     boxu a z boxu se dál neporovnává bod po bodu, ale délka mimo uloženou o víc než 12 % ho

@@ -5,6 +5,10 @@ use std::sync::OnceLock;
 
 static CARS: OnceLock<HashMap<i32, String>> = OnceLock::new();
 
+/// Mistakes of the database, fixed here until it has them right (the file is replaced as a whole
+/// on an update): 3660 is a Yangwang (BYD), listed under Xiaomi in 1.73.
+const FIXES: &[(i32, &str)] = &[(3660, "Yangwang U9 Xtreme '26")];
+
 fn load() -> HashMap<i32, String> {
     let makers: HashMap<&str, &str> = include_str!("../../data/maker.csv")
         .lines()
@@ -26,6 +30,7 @@ fn load() -> HashMap<i32, String> {
             let has_maker = !maker.is_empty() && name.to_lowercase().starts_with(&maker.to_lowercase());
             Some((id, if has_maker { name.to_string() } else { format!("{maker} {name}").trim().to_string() }))
         })
+        .chain(FIXES.iter().map(|(id, n)| (*id, n.to_string())))
         .collect()
 }
 
@@ -38,6 +43,7 @@ mod tests {
     #[test]
     fn the_maker_is_not_repeated() {
         assert_eq!(super::name(3656), Some("Xiaomi VGT"));
+        assert_eq!(super::name(3660), Some("Yangwang U9 Xtreme '26"));
         assert_eq!(super::name(1426), Some("Ford GT '06"));
         assert_eq!(super::name(3657), Some("HRC Prelude Gr.3"));
         assert_eq!(super::name(3531), Some("AMG GT3 '20"));
