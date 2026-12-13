@@ -570,6 +570,8 @@
   table.tk { width: 100%; border-collapse: collapse; font-size: 13px; }
   table.tk td { padding: 6px 4px; border-top: 1px solid var(--line); vertical-align: middle; }
   table.tk td .sub { font-size: 11px; color: var(--label); }
+  table.tk .tkRnBox:not([hidden]) { display: flex; flex-wrap: nowrap; }
+  table.tk .chips { margin: 0; }
   table.tk select, #trackQ select { width: 100%; max-width: 420px; background: #1c1c21; color: var(--text); border: 1px solid #2c2c33; border-radius: 8px; padding: 6px 8px; font: 14px -apple-system, system-ui, sans-serif; }
   #trackQ { grid-column: 1 / -1; border-color: color-mix(in srgb, var(--orange) 60%, var(--line)); }
   @media (max-width: 600px) { table.tk td { display: block; border-top: 0; padding: 2px 0; } table.tk tr { display: block; border-top: 1px solid var(--line); padding: 6px 0; } }
@@ -1309,6 +1311,7 @@
       <div class="prow"><label>Opotřebení × <input type="number" id="prWear" inputmode="decimal" step="0.5" min="0"></label>
         <label>Spotřeba × <input type="number" id="prFuel" inputmode="decimal" step="0.5" min="0"></label></div>
       <div class="pnote bad" id="prNoCompound" hidden></div>
+      <div class="pnote bad" id="prRaceCompound" hidden></div>
       <div class="chips tyres9" id="prChips"></div>
       <div class="chips">
         <button id="prNewSet">Nová sada</button>
@@ -4387,6 +4390,7 @@
       const d = await (await fetch('api/tracks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
       if (d.error) { if (msg) { msg.className = 'err'; msg.textContent = d.error; } return null; }
       tkData = d; tqKey = ''; renderTracks();
+      if (d.message && $('tkMsg')) { $('tkMsg').className = ''; $('tkMsg').textContent = d.message; }
       return d;
     } catch { if (msg) { msg.className = 'err'; msg.textContent = 'chyba'; } return null; }
   }
@@ -4417,7 +4421,10 @@
   function renderTracks() {
     const w = $('tkWrap'); if (!w || !tkData) return;
     const rows = tkData.shapes.map((s, i) => `<tr><td>${esc(s.track)}<div class="sub">${nf(s.length_m / 1000, 2)} km podle kola</div></td>
-      <td><select data-tk="${i}"><option value="">— nevím —</option>${courseOptions(s.candidates, s.course ? s.course.id : null)}</select></td></tr>`).join('');
+      <td><select data-tk="${i}"><option value="">— nevím —</option>${courseOptions(s.candidates, s.course ? s.course.id : null)}</select></td>
+      <td><div class="chips"><button data-rn="${i}" title="Kola jsou z jiné trati, než se jmenuje – přesunout všechno pod správnou">Jiná trať…</button></div>
+        <div class="prow chips tkRnBox" data-rnbox="${i}" hidden><input type="text" list="rTracks" placeholder="Správná trať, např. Autodromo de Interlagos" autocomplete="off">
+        <button data-rngo="${i}">Přesunout</button></div></td></tr>`).join('');
     w.innerHTML = `<div class="card"><h2>Tratě</h2>
       <div class="pnote">Uložené tvary tratí a jejich varianta v databázi tratí GT7 (${tkData.courses.length} variant). Varianta určuje název, délku, počet zatáček a ztrátu v boxech. Zkontroluj hlavně tratě se šikanou / bez šikany a s opačným směrem.</div>
       ${tkData.shapes.length ? `<table class="tk">${rows}</table>` : '<span class="muted">Zatím žádná – tvar se uloží po prvním celém kole.</span>'}
@@ -4425,6 +4432,19 @@
     w.querySelectorAll('select[data-tk]').forEach(sel => sel.onchange = () => {
       const s = tkData.shapes[+sel.dataset.tk];
       tkAction({ action: 'set_course', track: s.track, course: sel.value ? +sel.value : null }, $('tkMsg'));
+    });
+    // A stored track that was really another one (a name left over from before): move everything
+    w.querySelectorAll('button[data-rn]').forEach(b => b.onclick = () => {
+      const box = w.querySelector(`[data-rnbox="${b.dataset.rn}"]`);
+      box.hidden = !box.hidden;
+      if (!box.hidden) box.querySelector('input').focus();
+    });
+    w.querySelectorAll('button[data-rngo]').forEach(b => b.onclick = () => {
+      const s = tkData.shapes[+b.dataset.rngo];
+      const to = b.parentElement.querySelector('input').value.trim();
+      if (!to) return;
+      if (!confirm(`Přesunout všechno z „${s.track}“ na „${to}“?\nTvar trati, tréninková kola, kalibrace, kouč, měření, reference a poznámky.`)) return;
+      tkAction({ action: 'rename', track: s.track, to }, $('tkMsg'));
     });
   }
   loadTracks();
@@ -5473,7 +5493,7 @@
   }
   function renderPractice(d) {
     const ps = d.strategy.practice;
-    const key = `${ps.laps}|${ps.track}|${ps.compound}|${ps.set_age}|${ps.counting}|${ps.wear_mult}|${ps.fuel_mult}|${d.car_code}|${ps.layout_warning}|${ps.track_length_m}`;
+    const key = `${ps.laps}|${ps.track}|${ps.compound}|${ps.set_age}|${ps.counting}|${ps.wear_mult}|${ps.fuel_mult}|${d.car_code}|${ps.layout_warning}|${ps.track_length_m}|${stRace ? stRace.track + Object.keys(stRace.tyres || {}).join() : ''}`;
     if (!prData || (prData.state && prData.state.laps !== ps.laps)) { if (!prBusy) { loadPractice(); loadPrep(); } }
     const big = ps.compound ? `${ps.compound} <small>${ps.set_age + 1}. kolo na sadě</small>` : 'Vyber směs';
     if ($('prBig').innerHTML !== big) $('prBig').innerHTML = big;
@@ -5538,6 +5558,13 @@
     b.hidden = !show;
     if (show) b.textContent = `Trénovat na závod: ${r.track}` + (r.tyre_wear != null ? ` · opotř. ×${nf(r.tyre_wear, 1)}` : '')
       + (r.fuel_mult != null ? ` · spotř. ×${nf(r.fuel_mult, 1)}` : '');
+    // Practice for the race on a compound the race does not allow: those laps are no use to its
+    // strategy (13 Dec: Nordschleife on RS for a race on sports tyres)
+    const tk = s => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const allowed = r && r.tyres ? Object.keys(r.tyres) : [];
+    const off = !!(r && r.track) && allowed.length > 0 && !!ps.compound && tk(r.track) === tk(ps.track) && !allowed.includes(ps.compound);
+    $('prRaceCompound').hidden = !off;
+    if (off) setText('prRaceCompound', `Závod je na ${allowed.join(' / ')} – trénuješ na ${ps.compound}. Kola na ${ps.compound} strategie závodu nepoužije, přepni směs.`);
   }
   $('prFromRace').onclick = () => practiceForRace();
   async function practiceForRace() {

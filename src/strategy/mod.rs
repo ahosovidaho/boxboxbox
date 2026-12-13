@@ -17,6 +17,7 @@ pub mod history;
 pub mod planner;
 pub mod practice;
 pub mod prep;
+pub mod rename;
 pub mod setup_compare;
 pub mod setups;
 

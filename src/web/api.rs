@@ -30,7 +30,7 @@
 //! | GET/POST | `/api/voice?track=` | which corners the voice coach calls on a track: `{mode: "auto" or "pick", corners}` |
 //! | GET  | `/api/training` | training task (one corner, one change): the active one, finished ones, corners worth a task |
 //! | POST | `/api/training` | `{"action": "start", "n", "metric"}` / `{"action": "cancel"}` / `{"action": "again"}` |
-//! | GET/POST | `/api/tracks` | track catalogue (GT7 layouts), the stored layouts with their catalogue layout, the lap waiting for its track; `{"action": "answer", "course"}` / `{"action": "dismiss"}` / `{"action": "set_course", "track", "course"}` |
+//! | GET/POST | `/api/tracks` | track catalogue (GT7 layouts), the stored layouts with their catalogue layout, the lap waiting for its track; `{"action": "answer", "course"}` / `{"action": "dismiss"}` / `{"action": "set_course", "track", "course"}` / `{"action": "rename", "track", "to"}` (everything stored under `track` moves to `to`; answer has `message`) |
 //! | GET  | `/api/storage` | what takes how much space: sessions, bin, disk; the recommended clean-up |
 //! | POST | `/api/storage/action` | `{"action": "pack"/"prune"/"remove"/"pin"/"unpin"/"restore"/"empty_trash"/"run_plan"/"config", …}` |
 //! | POST | `/api/setups/action` | `{"action": "activate"/"remove", "car", "id"}` |
@@ -1045,12 +1045,16 @@ struct TracksBody {
     action: String,
     course: Option<i32>,
     track: Option<String>,
+    /// `rename`: the track it really is
+    to: Option<String>,
 }
 
 /// `answer`: the lap waiting for its track is the catalogue layout `course`; `dismiss`: forget it;
-/// `set_course`: a stored layout is the catalogue layout `course` (none: not known).
+/// `set_course`: a stored layout is the catalogue layout `course` (none: not known); `rename`:
+/// the stored track `track` was really `to` – everything stored under it moves there.
 async fn tracks_action(State(s): State<AppState>, Json(b): Json<TracksBody>) -> impl IntoResponse {
     let res = tokio::task::spawn_blocking(move || -> Result<String, String> {
+        let mut msg: Option<String> = None;
         {
             let mut st = s.strategy.lock().unwrap_or_else(|e| e.into_inner());
             match b.action.as_str() {
@@ -1058,6 +1062,12 @@ async fn tracks_action(State(s): State<AppState>, Json(b): Json<TracksBody>) -> 
                     st.practice.answer(b.course.ok_or("Vyber trať.")?)?;
                 }
                 "dismiss" => st.practice.question = None,
+                "rename" => {
+                    let to = b.to.as_deref().unwrap_or_default();
+                    let from = b.track.as_deref().unwrap_or_default();
+                    let m = strategy::rename::rename_track(&mut st, &s.settings.data.root, &s.settings.data.recordings, from, to)?;
+                    msg = Some(m.text(from));
+                }
                 "set_course" => {
                     if !st.practice.set_course(b.track.as_deref().unwrap_or_default(), b.course) {
                         return Err("Trať není uložená.".into());
@@ -1066,7 +1076,11 @@ async fn tracks_action(State(s): State<AppState>, Json(b): Json<TracksBody>) -> 
                 _ => return Err("unknown action".into()),
             }
         }
-        Ok(tracks_json(&s).to_string())
+        let mut out = tracks_json(&s);
+        if let Some(m) = msg {
+            out["message"] = json!(m);
+        }
+        Ok(out.to_string())
     })
     .await
     .unwrap_or_else(|e| Err(e.to_string()));
