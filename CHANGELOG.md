@@ -2,6 +2,15 @@
 
 ## BOXBOXBOX 0.8.0-fork1 – rozpracováno
 
+- **Trať: „Jiná trať…“ – přesun všeho pod správnou trať za běhu.** U uložené trati (Data → Tratě)
+  napíšeš, jaká to byla doopravdy, a server přesune tvar trati (nebo ho spojí s už uloženou),
+  tréninková kola, výdrž gum, jízdní chování, kalibrace (spotřeba, opotřebení, ztráta v boxech),
+  a název trati v souborech kouče, měření, referencí a v poznámkách. Bez zastavení serveru
+  (13. 12. to znamenalo stopnutý server a 7 souborů ručně). `POST /api/tracks
+  {"action":"rename","track","to"}`.
+- **Trénink: varování, že směs neodpovídá závodu.** Trénuješ na trati závodu na směsi, kterou
+  závod nepovoluje (Nordschleife na RS, závod na S): „Závod je na SH / SM / SS – trénuješ na RS…“.
+
 - **Trénink: nová trať pod starým názvem se nejdřív potvrdí.** Kolo na trati, která ještě nemá
   uložený tvar, se pod vybraným názvem uloží jen, když je název vybraný nejvýš před 2 hodinami.
   Jinak se dashboard zeptá, kde jedeš (kandidáti podle délky ze všech tratí), a odpověď se stane

@@ -218,6 +218,10 @@ impl Handling {
         if self.laps.len() > MAX_STORED {
             self.laps.remove(0);
         }
+        self.write();
+    }
+
+    fn write(&self) {
         let Some(file) = &self.file else { return };
         if let Some(dir) = file.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -226,6 +230,19 @@ impl Handling {
         if std::fs::write(&tmp, serde_json::to_string(&self.laps).unwrap_or_default()).is_ok() {
             let _ = std::fs::rename(tmp, file);
         }
+    }
+
+    /// Laps stored under the track with key `old` moved to `name`; returns how many.
+    pub fn rename_track(&mut self, old: &str, name: &str) -> usize {
+        let mut n = 0;
+        for l in self.laps.iter_mut().filter(|l| track_key(&l.track) == old) {
+            l.track = name.to_string();
+            n += 1;
+        }
+        if n > 0 {
+            self.write();
+        }
+        n
     }
 
     /// Track of the latest stored lap of a car with a setup
