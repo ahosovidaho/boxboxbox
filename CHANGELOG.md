@@ -11,7 +11,8 @@
   - Souhrn kouče: rada „(tak to vypadá v 0 z 5 kol)“ – průměrné kolo ukázalo vzorec, který
     nemá žádné kolo. Teď se vezme vzorec, který má nejvíc kol.
   - Databáze aut aktualizovaná (gt7info): HRC Prelude Gr.3, Toyota GR86 Drift Car '24 a další
-    nová auta místo „car3657“.
+    nová auta místo „car3657“. Výrobce se už neopakuje („Ford Ford GT '06“ → „Ford GT '06“,
+    „Xiaomi Xiaomi VGT“ → „Xiaomi VGT“, ~60 aut).
 
 - **iOS: stránky přejetím do strany.** Za nativní obrazovkou Závod je druhá stránka s celým
   webovým dashboardem serveru (WKWebView, tmavé pozadí, po pádu spojení se znovu načte při
