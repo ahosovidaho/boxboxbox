@@ -343,7 +343,8 @@ impl Tracker {
             }
             if on_track && p.current_lap > 0 {
                 let kmh = p.speed_ms * 3.6;
-                self.with_strategy(|s| s.practice.lap_start(kmh));
+                let first = self.lap <= 0;
+                self.with_strategy(|s| s.practice.lap_start(kmh, first));
             }
             self.lap = p.current_lap;
             self.lap_start_tick = (p.current_lap > 0).then_some(p.packet_id);

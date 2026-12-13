@@ -467,9 +467,17 @@ pub fn typical_tips(res: &Comparison, cn: usize, limit: f64) -> Option<String> {
         .filter_map(|l| l.corner(cn).stats.as_ref())
         .collect();
     let typ = super::advice::typical(&laps)?;
-    let tips = super::advice::corner_tips(&typ, rc);
-    let main = tips.first()?;
-    let n = laps.iter().filter(|l| super::advice::corner_tips(l, rc).iter().any(|t| t.key == main.key)).count();
+    let mut tips = super::advice::corner_tips(&typ, rc);
+    let per_lap: Vec<Vec<super::advice::Tip>> = laps.iter().map(|l| super::advice::corner_tips(l, rc)).collect();
+    let seen = |key: &str| per_lap.iter().filter(|t| t.iter().any(|x| x.key == key)).count();
+    let mut n = seen(tips.first()?.key);
+    // The average lap can show a pattern no single lap has (13 Dec: "v 0 z 5 kol"): then the
+    // pattern most laps show, with the instruction of the first lap that has it as its main one
+    if n == 0 && laps.len() >= 3 {
+        let (key, k) = per_lap.iter().filter_map(|t| t.first()).map(|t| (t.key, seen(t.key))).max_by_key(|(_, k)| *k)?;
+        tips = per_lap.into_iter().find(|t| t.first().is_some_and(|x| x.key == key))?;
+        n = k;
+    }
     let text = tips.iter().take(2).map(|t| t.text.as_str()).collect::<Vec<_>>().join(" ");
     Some(if laps.len() >= 3 { format!("{text} (tak to vypadá v {n} z {} kol)", laps.len()) } else { text })
 }

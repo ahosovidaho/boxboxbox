@@ -87,6 +87,9 @@ fn is_zero(v: &f32) -> bool {
 /// A lap after a stop that crosses the line slower than this started in the pit lane (an
 /// out-lap); faster, the stop was just before the line (Spa: the box) or no pit at all, km/h
 const OUT_LAP_KMH: f32 = 120.0;
+/// A lap into or out of the pit off the stored length of the layout by more than this share was
+/// driven on another layout (the pit lane changes the length by a few per cent at most)
+const PIT_LAP_LENGTH_TOL: f32 = 0.12;
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Shape {
@@ -303,6 +306,8 @@ pub struct Practice {
     pit_added: f32,
     /// Speed at the line when the running lap began
     start_kmh: Option<f32>,
+    /// The running lap came straight after lap 0 (a start from the pit or the grid)
+    first_lap: bool,
     /// A full lap on a layout not stored yet: which one is it? (the driver picks from the catalogue)
     pub question: Option<TrackQuestion>,
     /// The lap just finished fits the layout of the track name (set by [`Practice::shape`])
@@ -332,6 +337,7 @@ impl Practice {
             pit_last_lap: false,
             pit_added: 0.0,
             start_kmh: None,
+            first_lap: false,
             question: None,
             layout_ok: true,
             layout_warning: None,
@@ -396,9 +402,10 @@ impl Practice {
         self.pit_added += litres;
     }
 
-    /// A new lap began at this speed (at the line).
-    pub fn lap_start(&mut self, kmh: f32) {
+    /// A new lap began at this speed (at the line); `first`: straight after lap 0.
+    pub fn lap_start(&mut self, kmh: f32, first: bool) {
         self.start_kmh = Some(kmh);
+        self.first_lap = first;
     }
 
     /// New tyres were fitted (detected after a stop, or pressed by the driver).
@@ -415,7 +422,11 @@ impl Practice {
         let pit = self.pit_this_lap || refuel;
         // After a stop only a slow start is an out-lap: a stand just before the line (the box at
         // Spa, a spin at the Bus Stop) leaves the next lap a flying one
-        let out_lap = self.pit_last_lap && self.start_kmh.take().is_none_or(|v| v < OUT_LAP_KMH);
+        // The first lap after lap 0 begun slowly is an out-lap too: a start from the pit that was
+        // too short to count as a stop (13 Dec: Caterham, Nordschleife from the pit exit at 59 km/h)
+        let slow = self.start_kmh.take().is_none_or(|v| v < OUT_LAP_KMH);
+        let out_lap = slow && (self.pit_last_lap || std::mem::take(&mut self.first_lap));
+        self.first_lap = false;
         let refuel_l = std::mem::take(&mut self.pit_added);
         let wrong_layout = !std::mem::replace(&mut self.layout_ok, true);
         let fuel_start = self.fuel_start.take();
@@ -479,12 +490,28 @@ impl Practice {
     /// track when none is set, remember the shape of a new track name, and check that the lap
     /// fits the layout stored for the name.
     pub fn shape(&mut self, lap: &[(f32, f32)]) {
-        // A lap into or out of the pit runs partly in the pit lane: it says nothing about the layout
-        if lap.len() < 50 || self.pit_this_lap || self.pit_last_lap {
+        if lap.len() < 50 {
+            return;
+        }
+        let length_m: f32 = lap.windows(2).map(|w| ((w[1].0 - w[0].0).powi(2) + (w[1].1 - w[0].1).powi(2)).sqrt()).sum();
+        // A lap into or out of the pit runs partly in the pit lane: its shape says nothing about
+        // the layout. Its length does: far off the stored one it was another layout (13 Dec: the
+        // two laps after a start from the pit on a 5.1 km layout were kept as the 4.2 km Dragon Trail).
+        if self.pit_this_lap || self.pit_last_lap {
+            let name = self.saved.track.clone();
+            let key = track_key(&name);
+            let stored = self.saved.shapes.iter().find(|s| track_key(&s.track) == key && s.length_m > 0.0).map(|s| s.length_m);
+            if let Some(len) = stored.filter(|len| (length_m - len).abs() > len * PIT_LAP_LENGTH_TOL) {
+                self.layout_warning = Some(format!(
+                    "Kolo má {:.1} km, uložená trať „{name}“ {:.1} km – jiná varianta? Vyber nebo pojmenuj správnou trať. Kolo se nepočítá.",
+                    length_m / 1000.0,
+                    len / 1000.0
+                ));
+                self.layout_ok = false;
+            }
             return;
         }
         let pts: Vec<[f32; 2]> = lap.iter().step_by(SHAPE_STEP).map(|(x, z)| [*x, *z]).collect();
-        let length_m: f32 = lap.windows(2).map(|w| ((w[1].0 - w[0].0).powi(2) + (w[1].1 - w[0].1).powi(2)).sqrt()).sum();
         let matching = track_of(&self.saved.shapes, &pts);
         let name = self.saved.track.clone();
         if matching.is_some() {
@@ -1103,6 +1130,47 @@ mod tests {
         assert_eq!(s.compounds.len(), 1);
         assert_eq!((s.compounds[0].compound.as_str(), s.compounds[0].life), ("SS", Some(9)));
         assert!(p.summary(7, "", "Nürburgring GP", 1.0, 3.0, crate::strategy::degr::DEFAULT_FUEL_S).compounds.is_empty());
+    }
+
+    #[test]
+    fn a_slow_first_lap_after_lap_zero_is_an_out_lap() {
+        let mut p = practice();
+        p.new_set(Some("RS"));
+        p.lap_start(59.0, true); // from the pit exit, no stop detected
+        p.lap_done(1, "", 26.7, false, Some(475_337), true);
+        p.lap_start(150.0, false);
+        p.lap_done(1, "", 26.0, false, Some(470_000), true);
+        p.lap_start(242.0, true); // a flying start after lap 0 (time trial run-up)
+        p.lap_done(1, "", 0.0, false, Some(95_000), true);
+        let flags: Vec<(bool, bool)> = p.saved.laps.iter().map(|l| (l.out, l.clean)).collect();
+        assert_eq!(flags, [(true, false), (false, true), (false, true)]);
+    }
+
+    #[test]
+    fn a_pit_lap_far_off_the_stored_length_is_another_layout() {
+        let circle = |r: f32| -> Vec<(f32, f32)> {
+            (0..1000).map(|i| i as f32 / 1000.0 * std::f32::consts::TAU).map(|a| (r * a.cos(), r * a.sin())).collect()
+        };
+        let mut p = practice();
+        p.new_set(Some("RS"));
+        p.shape(&circle(670.0)); // 4.2 km layout stored
+        p.lap_done(1, "", 7.0, false, Some(95_000), true);
+        // Start from the pit on a 5.1 km layout: the pit lap and the next one are not compared
+        // point by point, but their length gives them away
+        p.pit();
+        p.shape(&circle(815.0));
+        p.lap_done(1, "", 7.7, false, Some(130_800), true);
+        p.lap_start(173.0, false);
+        p.shape(&circle(815.0));
+        p.lap_done(1, "", 7.7, false, Some(125_400), true);
+        assert!(p.layout_warning.as_deref().unwrap().contains("jiná varianta"));
+        let flags: Vec<(bool, bool)> = p.saved.laps.iter().map(|l| (l.clean, l.wrong_layout)).collect();
+        assert_eq!(flags, [(true, false), (false, true), (false, true)]);
+        // A pit lap of the stored layout stays as it was
+        p.pit();
+        p.shape(&circle(675.0));
+        p.lap_done(1, "", 7.0, false, Some(110_000), true);
+        assert!(!p.saved.laps.last().unwrap().wrong_layout);
     }
 
     #[test]
