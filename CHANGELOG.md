@@ -2,6 +2,17 @@
 
 ## BOXBOXBOX 0.8.0-fork1 – rozpracováno
 
+- **Trénink 13. 12. – opravy z dat.**
+  - Kolo z jiné varianty trati se po startu z boxu už nezapočítá pod uloženou tratí: kolo do
+    boxu a z boxu se dál neporovnává bod po bodu, ale délka mimo uloženou o víc než 12 % ho
+    prozradí (Audi TTS na 5,1km variantě se uložilo jako 4,2km Dragon Trail).
+  - Pomalu odstartované první kolo po kole 0 (výjezd z boxu bez rozpoznané zastávky) je
+    out-lap, ne čisté kolo (Caterham, Nordschleife od výjezdu z boxu 59 km/h).
+  - Souhrn kouče: rada „(tak to vypadá v 0 z 5 kol)“ – průměrné kolo ukázalo vzorec, který
+    nemá žádné kolo. Teď se vezme vzorec, který má nejvíc kol.
+  - Databáze aut aktualizovaná (gt7info): HRC Prelude Gr.3, Toyota GR86 Drift Car '24 a další
+    nová auta místo „car3657“.
+
 - **iOS: stránky přejetím do strany.** Za nativní obrazovkou Závod je druhá stránka s celým
   webovým dashboardem serveru (WKWebView, tmavé pozadí, po pádu spojení se znovu načte při
   návratu do aplikace). Tečky stránek dole. Dialogy webu (potvrzení přepnutí Trénink/Závod,

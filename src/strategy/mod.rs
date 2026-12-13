@@ -2497,7 +2497,7 @@ mod tests {
         s.practice.new_set(Some("RS"));
         // (lap, ms, stood still in it, speed at the line at its start)
         let lap = |s: &mut Strategy, n: i16, ms: i32, stood: bool, start: f32| {
-            s.practice.lap_start(start);
+            s.practice.lap_start(start, false);
             if stood {
                 s.stopped(n);
             }
