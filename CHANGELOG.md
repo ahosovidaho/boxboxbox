@@ -2,6 +2,12 @@
 
 ## BOXBOXBOX 0.8.0-fork1 – rozpracováno
 
+- **Trénink: nová trať pod starým názvem se nejdřív potvrdí.** Kolo na trati, která ještě nemá
+  uložený tvar, se pod vybraným názvem uloží jen, když je název vybraný nejvýš před 2 hodinami.
+  Jinak se dashboard zeptá, kde jedeš (kandidáti podle délky ze všech tratí), a odpověď se stane
+  tratí tréninku. 13. 12. se tak online časovka na Interlagos uložila jako „Dragon Trail“
+  (název zbyl z přípravy na závod) – délky obou tratí jsou skoro stejné, délkou se to poznat nedá.
+
 - **GT7 1.73: Autumn Ring a SUGO v katalogu tratí.** Databáze gt7info je zatím nemá, proto
   doplněk `data/course_extra.csv` (+ `crsbase_extra.csv`): Autumn Ring, Mini, East, West, GP,
   každá i obráceně (délky traxion.gg / GTPlanet, shodné s webem šampionátu), SUGO 3 586 m.

@@ -37,6 +37,8 @@ const OUTLIER_SHARE: f32 = 0.02;
 const FIT_LAPS: usize = 4;
 /// A break this long between laps (minutes) means a new session on new tyres
 const NEW_SESSION_MIN: i64 = 15;
+/// A practice name chosen longer ago than this does not name a new track without asking
+const NEW_TRACK_NAME_MIN: i64 = 120;
 const FIT_SPAN: u32 = 3;
 /// Practice laps the fuel per lap is taken from (the latest)
 const FUEL_RECENT: usize = 15;
@@ -118,6 +120,9 @@ pub struct TrackQuestion {
     pub length_m: f32,
     /// Catalogue layouts the length fits, closest first
     pub candidates: Vec<i32>,
+    /// Asked instead of storing the shape under the practice name chosen long before: the answer
+    /// becomes the practice track
+    pub for_name: bool,
 }
 
 /// The catalogue layout a stored shape is, when it can be told without asking: the name is a
@@ -184,6 +189,8 @@ pub struct PracticeSaved {
     pub shapes: Vec<Shape>,
     /// Laps a set lasts, entered by the driver; key "car|track|compound|wear multiplier"
     pub life: BTreeMap<String, u32>,
+    /// When the driver chose the track name ("%Y-%m-%d %H:%M"; empty: before this was kept)
+    pub track_set: String,
 }
 
 impl Default for PracticeSaved {
@@ -199,6 +206,7 @@ impl Default for PracticeSaved {
             laps: vec![],
             shapes: vec![],
             life: BTreeMap::new(),
+            track_set: String::new(),
         }
     }
 }
@@ -563,6 +571,17 @@ impl Practice {
             (None, Some(other)) => {
                 Some(format!("Kolo odpovídá už uložené trati „{other}“. Vyber ji, ať se data nerozdělí. Kolo se nepočítá."))
             }
+            // A track never stored, and the name was chosen long ago: ask, the name may be left
+            // over (13 Dec: Interlagos time trial stored as "Dragon Trail", chosen for a race)
+            (None, None) if self.name_is_old() => {
+                self.ask(pts, length_m, None);
+                if let Some(q) = self.question.as_mut() {
+                    q.for_name = true;
+                }
+                Some(format!(
+                    "Nová trať – jsi opravdu na „{name}“? Název je vybraný už dávno, potvrď trať v otázce nahoře. Kolo se nepočítá."
+                ))
+            }
             (None, None) => {
                 let course = guess_course(&name, length_m);
                 self.saved.shapes.push(Shape { track: name, pts, length_m, course });
@@ -627,6 +646,21 @@ impl Practice {
         Some(name.trim().to_string())
     }
 
+    /// The driver chose the practice track.
+    pub fn set_track(&mut self, name: &str) {
+        self.saved.track = self.canonical(name);
+        self.saved.track_set = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
+        self.layout_warning = None;
+        self.save();
+    }
+
+    /// The practice name was chosen long before this lap (or the driver drove off elsewhere
+    /// since): a new shape is not stored under it without asking.
+    fn name_is_old(&self) -> bool {
+        chrono::NaiveDateTime::parse_from_str(&self.saved.track_set, "%Y-%m-%d %H:%M")
+            .is_ok_and(|at| chrono::Local::now().naive_local() - at > chrono::TimeDelta::minutes(NEW_TRACK_NAME_MIN))
+    }
+
     /// Asks which layout a lap fits no stored shape of. `hint`: a track name that narrows the
     /// candidates to its base track (the race track).
     pub fn ask(&mut self, pts: Vec<[f32; 2]>, length_m: f32, hint: Option<&str>) {
@@ -639,7 +673,7 @@ impl Practice {
             c = super::courses::candidates(length_m, None);
         }
         let candidates = c.iter().take(16).map(|c| c.id).collect();
-        self.question = Some(TrackQuestion { pts, length_m, candidates });
+        self.question = Some(TrackQuestion { pts, length_m, candidates, for_name: false });
     }
 
     /// The driver says which catalogue layout the asked lap is: its shape is stored under the
@@ -652,9 +686,11 @@ impl Practice {
             return Err(format!("„{}“ už má uložený jiný tvar – kolo je asi jiná varianta.", c.name));
         }
         self.saved.shapes.push(Shape { track: c.name.clone(), pts: q.pts.clone(), length_m: q.length_m, course: Some(course) });
-        self.question = None;
-        if self.saved.track.is_empty() && self.saved.active {
+        let for_name = std::mem::take(&mut self.question).is_some_and(|q| q.for_name);
+        if (self.saved.track.is_empty() || for_name) && self.saved.active {
             self.saved.track = c.name.clone();
+            self.saved.track_set = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
+            self.layout_warning = None;
         }
         self.save();
         Ok(c.name.clone())
@@ -1130,6 +1166,35 @@ mod tests {
         assert_eq!(s.compounds.len(), 1);
         assert_eq!((s.compounds[0].compound.as_str(), s.compounds[0].life), ("SS", Some(9)));
         assert!(p.summary(7, "", "Nürburgring GP", 1.0, 3.0, crate::strategy::degr::DEFAULT_FUEL_S).compounds.is_empty());
+    }
+
+    #[test]
+    fn a_new_track_under_a_name_chosen_long_ago_is_asked_for() {
+        let circle = |r: f32| -> Vec<(f32, f32)> {
+            (0..1000).map(|i| i as f32 / 1000.0 * std::f32::consts::TAU).map(|a| (r * a.cos(), r * a.sin())).collect()
+        };
+        let mut p = practice();
+        p.saved.active = true;
+        p.new_set(Some("RS"));
+        // "Dragon Trail" chosen days ago for a race; today an Interlagos time trial (~4.3 km)
+        p.set_track("Dragon Trail");
+        p.saved.track_set = "2026-12-01 20:00".into();
+        p.shape(&circle(686.0));
+        p.lap_done(1, "", 0.0, false, Some(94_337), true);
+        assert!(p.saved.shapes.iter().all(|s| s.track != "Dragon Trail"), "not stored under the old name");
+        assert!(p.layout_warning.as_deref().unwrap().contains("Nová trať"));
+        assert!(!p.saved.laps.last().unwrap().clean);
+        let q = p.question.as_ref().unwrap();
+        assert!(q.for_name && q.candidates.contains(&152), "{:?}", q.candidates); // Interlagos offered
+        assert_eq!(p.answer(152).unwrap(), "Autodromo de Interlagos");
+        assert_eq!(p.saved.track, "Autodromo de Interlagos");
+        p.shape(&circle(686.0));
+        p.lap_done(1, "", 0.0, false, Some(94_000), true);
+        assert!(p.layout_warning.is_none() && p.saved.laps.last().unwrap().clean);
+        // A name chosen just now names the new track at once
+        p.set_track("Fuji");
+        p.shape(&circle(720.0));
+        assert!(p.saved.shapes.iter().any(|s| s.track == "Fuji"));
     }
 
     #[test]
