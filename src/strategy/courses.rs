@@ -28,20 +28,25 @@ pub struct Course {
 
 static COURSES: OnceLock<Vec<Course>> = OnceLock::new();
 
+/// Layouts of a GT7 update that the community database does not have yet (data/course_extra.csv,
+/// data/crsbase_extra.csv, ids from 90001 / 9001). A layout of the same name in the database wins,
+/// so the file can stay until it is cleaned up. 1.73 (10 Dec 2026): Autumn Ring, its five layouts
+/// both ways (lengths: traxion.gg / GTPlanet), and SUGO.
+const EXTRA_COURSES: &str = include_str!("../../data/course_extra.csv");
+const EXTRA_BASES: &str = include_str!("../../data/crsbase_extra.csv");
+
 fn load() -> Vec<Course> {
-    let bases: Vec<(i32, String)> = include_str!("../../data/crsbase.csv")
-        .lines()
-        .skip(1)
+    let bases: Vec<(i32, String)> = [include_str!("../../data/crsbase.csv"), EXTRA_BASES]
+        .iter()
+        .flat_map(|t| t.lines().skip(1))
         .filter_map(|l| {
             let mut f = l.split(',');
             Some((f.next()?.parse().ok()?, f.next()?.to_string()))
         })
         .collect();
     let num = |s: &str| s.parse::<f32>().ok();
-    let mut out: Vec<Course> = include_str!("../../data/course.csv")
-        .lines()
-        .skip(1)
-        .filter_map(|l| {
+    let parse = |text: &'static str| {
+        text.lines().skip(1).filter_map(|l| {
             // ID,Name,Base,Country,Category,Length,LongestStraight,ElevationDiff,Altitude,MinTimeH,
             // MinTimeM,MinTimeS,MaxTimeH,MaxTimeM,MaxTimeS,LayoutNumber,IsReverse,PitLaneDelta,IsOval,
             // NumCorners,NoRain
@@ -63,7 +68,10 @@ fn load() -> Vec<Course> {
                 category: f[4].to_string(),
             })
         })
-        .collect();
+    };
+    let mut out: Vec<Course> = parse(include_str!("../../data/course.csv")).collect();
+    let extra: Vec<Course> = parse(EXTRA_COURSES).filter(|e| !out.iter().any(|c| track_key(&c.name) == track_key(&e.name))).collect();
+    out.extend(extra);
     out.sort_by(|a, b| a.base_name.cmp(&b.base_name).then(a.layout.cmp(&b.layout)));
     out
 }
@@ -162,6 +170,11 @@ mod tests {
     #[test]
     fn catalogue_and_names() {
         assert!(all().len() > 100);
+        // 1.73 layouts not in the database yet
+        let ar = by_name("Autumn Ring - GP Reverse").unwrap();
+        assert_eq!((ar.length_m, ar.reverse, ar.base_name.as_str()), (8723.0, true, "Autumn Ring"));
+        assert_eq!(base_of("Autumn Ring"), Some(9001));
+        assert!(by_name("SUGO International Racing Course").is_some());
         let bcn = get(1249).unwrap();
         assert_eq!(bcn.base_name, "Circuit de Barcelona-Catalunya");
         assert!(!bcn.reverse && bcn.layout == 2);
