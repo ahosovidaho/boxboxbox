@@ -5680,7 +5680,10 @@
   function fromCalendar(doc) {
     const fl = doc.fields || {};
     const laps = String(fval(fl, 'pocet_kol'));
+    // Shuffle race (GT7 1.73): the game hands out the cars at random and nothing wears or burns
+    const shuffle = fval(fl, 'rezim') === 'shuffle';
     return {
+      shuffle, ...(shuffle ? { no_wear: true, no_fuel: true } : {}),
       id: doc.name.split('/').pop(),
       // The exact GT7 layout when the website gives one (field "varianta"), else the track
       name: fval(fl, 'nazev'), track: fval(fl, 'varianta') || fval(fl, 'trat'),
@@ -5724,8 +5727,8 @@
       stCalendar = docs.map(fromCalendar).filter(r => !r.done).sort((a, b) => (a.date || '9').localeCompare(b.date || '9'));
       $('raceList').innerHTML = stCalendar.map((r, i) => {
         const d = r.date ? new Date(r.date).toLocaleDateString('cs-CZ') : 'bez data';
-        const miss = ['laps', 'tyre_wear', 'fuel_mult', 'refuel_rate'].filter(k => r[k] == null).length;
-        return `<button data-i="${i}">${r.name}<small>${d} · ${r.track || '?'}${miss ? ` · chybí ${miss} údaje` : ''}</small></button>`;
+        const miss = (r.shuffle ? ['laps'] : ['laps', 'tyre_wear', 'fuel_mult', 'refuel_rate']).filter(k => r[k] == null).length;
+        return `<button data-i="${i}">${r.shuffle ? '🎲 ' : ''}${r.name}<small>${d} · ${r.track || '?'}${r.shuffle ? ' · Shuffle race: auto náhodně, bez opotřebení a spotřeby' : (miss ? ` · chybí ${miss} údaje` : '')}</small></button>`;
       }).join('') || '<small>Žádný naplánovaný závod.</small>';
     } catch { $('raceList').innerHTML = '<small>Kalendář nedostupný – vyplň ručně.</small>'; }
   }

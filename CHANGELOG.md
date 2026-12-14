@@ -2,6 +2,10 @@
 
 ## BOXBOXBOX 0.8.0-fork1 – rozpracováno
 
+- **Shuffle race (GT7 1.73).** Závod z kalendáře šampionátu s režimem „shuffle“ (pole `rezim`
+  na webu) se načte rovnou bez opotřebení a bez spotřeby; v seznamu závodů má 🎲. Auto
+  přidělí hra, strategie a hlášení vezmou to, se kterým odstartuješ.
+
 - **Trať: „Jiná trať…“ – přesun všeho pod správnou trať za běhu.** U uložené trati (Data → Tratě)
   napíšeš, jaká to byla doopravdy, a server přesune tvar trati (nebo ho spojí s už uloženou),
   tréninková kola, výdrž gum, jízdní chování, kalibrace (spotřeba, opotřebení, ztráta v boxech),
