@@ -2,6 +2,13 @@
 
 ## BOXBOXBOX 0.8.0-fork1 – rozpracováno
 
+- **Neplánovaný závod (týdenní výzvy, offline závody).** V režimu Závod, když GT7 jede závod
+  s jiným počtem kol než vybraný závod, se od prvního kola počítá zvlášť: palivo podle toho,
+  co auto spálí (po kole bez úbytku „bez spotřeby paliva“ – žádné hlášení paliva ani boxů),
+  gumy se nehlídají (GT7 jejich opotřebení neposílá), povinná zastávka a směs vybraného
+  závodu neplatí. Vybraný závod se nezapisuje a nic se z výzvy neukládá do kalibrací.
+  Ověřeno přehráním výzev z 15. 12. (Jaguar XJR-9 se spotřebou, Ferrari VGT bez).
+
 - **Shuffle race (GT7 1.73).** Závod z kalendáře šampionátu s režimem „shuffle“ (pole `rezim`
   na webu) se načte rovnou bez opotřebení a bez spotřeby; v seznamu závodů má 🎲. Auto
   přidělí hra, strategie a hlášení vezmou to, se kterým odstartuješ.

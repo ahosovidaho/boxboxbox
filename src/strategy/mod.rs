@@ -299,6 +299,8 @@ pub struct Plan {
     pub fuel_step_lap: Option<i16>,
     /// The laps are driven on another track than the race's (see [`Strategy::track_mismatch`])
     pub track_mismatch: Option<String>,
+    /// GT7 runs another race than the planned one: fuel only, from what the car burns
+    pub adhoc: bool,
     /// Next stop: enter the pit at the end of one of these laps
     pub window: Option<[i16; 2]>,
     /// Next stop of the recommended strategy (box at the end of this lap)
@@ -440,6 +442,9 @@ pub struct Strategy {
     /// Compound the plan fits at the stop under way (stood still, the plan said what to put on):
     /// the stint after it gets it unless the driver chooses
     stop_compound: Option<(i16, String)>,
+    /// A race GT7 runs that is not the planned one (another number of laps, another track): its
+    /// laps and stops, kept apart (not stored) – see [`Strategy::adhoc_plan`]
+    adhoc: Saved,
 }
 
 impl Strategy {
@@ -471,6 +476,7 @@ impl Strategy {
             track_mismatch: None,
             misfits: 0,
             stop_compound: None,
+            adhoc: Saved::default(),
         };
         if renamed {
             s.save();
@@ -620,7 +626,16 @@ impl Strategy {
             self.measure_practice_pit();
             return;
         }
-        if lap < 1 || used <= 0.0 || self.wrong_track() {
+        if self.wrong_track() {
+            if self.other_race() && lap >= 1 {
+                let fuel = self.practice.fuel_start;
+                let a = self.adhoc_for(lap);
+                a.fuel_laps.retain(|l| l.lap != lap);
+                a.fuel_laps.push(FuelLap { lap, used: used.max(0.0), refuel, ms: ms.filter(|m| *m > 0), fuel });
+            }
+            return;
+        }
+        if lap < 1 || used <= 0.0 {
             return;
         }
         self.saved.fuel_laps.retain(|l| l.lap != lap);
@@ -793,6 +808,13 @@ impl Strategy {
             return;
         }
         if self.wrong_track() {
+            if self.other_race() {
+                let a = self.adhoc_for(lap);
+                match a.stops.last_mut() {
+                    Some(s) if s.lap == lap || s.lap == lap - 1 => s.fuel_added += added,
+                    _ => a.stops.push(Stop { lap, fuel_added: added, tyres: Some(false) }),
+                }
+            }
             return;
         }
         match self.saved.stops.last_mut() {
@@ -832,6 +854,9 @@ impl Strategy {
             if changed {
                 self.practice.new_set(None);
             }
+            return;
+        }
+        if self.wrong_track() {
             return;
         }
         let Some(stop) = self.saved.stops.last_mut() else { return };
@@ -924,14 +949,7 @@ impl Strategy {
     /// Clean laps (no refuelling, not the first lap from the grid) of the current stretch of steady
     /// consumption; the first lap only if nothing else.
     pub fn fuel_per_lap(&self) -> Option<f32> {
-        if let Some(st) = fuel_stretches(&self.saved).last() {
-            let recent = &st.used[st.used.len().saturating_sub(FUEL_LAPS)..];
-            return Some(recent.iter().sum::<f32>() / recent.len() as f32);
-        }
-        // No clean lap yet: better a lap next to a stop than no figure at all
-        let pick: Vec<f32> = self.saved.fuel_laps.iter().filter(|l| !l.refuel).map(|l| l.used).collect();
-        let recent = &pick[pick.len().saturating_sub(FUEL_LAPS)..];
-        (!recent.is_empty()).then(|| recent.iter().sum::<f32>() / recent.len() as f32)
+        fuel_per_lap_of(&self.saved)
     }
 
     fn fuel_max_key(&self) -> Option<String> {
@@ -1044,6 +1062,16 @@ impl Strategy {
             self.practice.shape(map);
             return;
         }
+        // Another race than the planned one: only which track it is, for the plan
+        if self.other_race() {
+            let pts: Vec<[f32; 2]> = map.iter().step_by(practice::SHAPE_STEP).map(|(x, z)| [*x, *z]).collect();
+            let found = practice::track_of(&self.practice.saved.shapes, &pts);
+            let lap = self.live.lap;
+            if let (Some(t), Some(r)) = (found, self.adhoc_for(lap).race.as_mut()) {
+                r.track = t;
+            }
+            return;
+        }
         let Some(track) = self.saved.race.as_ref().map(|r| r.track.clone()) else { return };
         let check = self.practice.layout_check(&track, map);
         self.misfits = if check == practice::LayoutCheck::Different { self.misfits + 1 } else { 0 };
@@ -1072,7 +1100,67 @@ impl Strategy {
     }
 
     fn wrong_track(&self) -> bool {
-        !self.practice.saved.active && self.track_mismatch.is_some()
+        !self.practice.saved.active && (self.track_mismatch.is_some() || self.other_race())
+    }
+
+    /// GT7 runs a race of another number of laps than the planned one (a weekly challenge, an
+    /// offline race): from its first lap on, not after two laps of another layout.
+    fn other_race(&self) -> bool {
+        let total = self.live.total_laps;
+        total > 0 && self.saved.race.as_ref().and_then(|r| r.laps).is_some_and(|l| l as i16 != total)
+    }
+
+    /// The unplanned race starts anew: other laps, another car, or the lap count went back.
+    fn adhoc_for(&mut self, lap: i16) -> &mut Saved {
+        let key = (self.live.total_laps as u32, self.live.car_code);
+        let a = &self.adhoc;
+        let same = a.race.as_ref().is_some_and(|r| r.laps == Some(key.0)) && a.car == Some(key.1);
+        let back = a.fuel_laps.last().is_some_and(|l| lap < l.lap);
+        if !same || back {
+            self.adhoc = Saved {
+                race: Some(Race { name: "Neplánovaný závod".into(), laps: Some(key.0), no_wear: true, ..Default::default() }),
+                car: Some(key.1),
+                ..Default::default()
+            };
+        }
+        &mut self.adhoc
+    }
+
+    /// Plan of a race that is not the planned one: fuel from what the car burns (none burnt in a
+    /// lap: no fuel consumption, no fuel calls), tyres not watched – GT7 does not send their wear,
+    /// and nothing about the race is known (13. 12.: weekly challenges with and without wear and
+    /// fuel, the planned race said nothing useful).
+    fn adhoc_plan(&mut self) -> Plan {
+        let lap = self.live.lap;
+        self.adhoc_for(lap);
+        let mut saved = self.adhoc.clone();
+        let laps: Vec<&FuelLap> = saved.fuel_laps.iter().filter(|l| !l.refuel).collect();
+        let no_fuel = !laps.is_empty() && laps.iter().all(|l| l.used < 0.05);
+        if let Some(r) = saved.race.as_mut() {
+            r.no_fuel = no_fuel;
+        }
+        let fpl = if no_fuel { None } else { fuel_per_lap_of(&saved) };
+        let mut p = plan(&saved, &self.live, fpl, None);
+        p.adhoc = true;
+        // Tyres are not watched: nothing to say about compounds
+        p.calls.retain(|c| !c.text.contains("směs") && !c.text.starts_with("Spotřeba: změřím"));
+        let fuel = if no_fuel {
+            "bez spotřeby paliva".to_string()
+        } else if fpl.is_some() {
+            "palivo hlídám podle spotřeby".to_string()
+        } else {
+            "spotřebu změřím po prvním kole".to_string()
+        };
+        let track = saved.race.as_ref().map(|r| r.track.clone()).filter(|t| !t.is_empty()).map(|t| format!(", {t}")).unwrap_or_default();
+        p.calls.insert(
+            0,
+            call(
+                "info",
+                format!("Neplánovaný závod ({} kol{track}): {fuel}, gumy nehlídám – vybraný závod se nezapisuje.", self.live.total_laps),
+            ),
+        );
+        p.practice = self.practice_state();
+        p
     }
 
     /// Practice mode on/off. Switching on takes the multipliers and the track of the race set.
@@ -1203,6 +1291,9 @@ impl Strategy {
     }
 
     pub fn plan(&mut self) -> Plan {
+        if self.other_race() && !self.practice.saved.active {
+            return self.adhoc_plan();
+        }
         let fpl = self.fuel_per_lap();
         let original = self.saved.race.clone();
         let practice_use = match &original {
@@ -1496,6 +1587,18 @@ impl Stretch {
 /// steps by more than [`FUEL_STEP`] (fuel map changed). The out-lap after a stop burns less than a
 /// racing lap and is left out – unless it burns clearly more than the stretch so far, which can
 /// only be a richer fuel map.
+/// Fuel per lap of a race so far: the latest steady stretch, else any lap not next to a stop.
+fn fuel_per_lap_of(saved: &Saved) -> Option<f32> {
+    if let Some(st) = fuel_stretches(saved).last() {
+        let recent = &st.used[st.used.len().saturating_sub(FUEL_LAPS)..];
+        return Some(recent.iter().sum::<f32>() / recent.len() as f32);
+    }
+    // No clean lap yet: better a lap next to a stop than no figure at all
+    let pick: Vec<f32> = saved.fuel_laps.iter().filter(|l| !l.refuel && l.used > 0.0).map(|l| l.used).collect();
+    let recent = &pick[pick.len().saturating_sub(FUEL_LAPS)..];
+    (!recent.is_empty()).then(|| recent.iter().sum::<f32>() / recent.len() as f32)
+}
+
 fn fuel_stretches(saved: &Saved) -> Vec<Stretch> {
     let mut out: Vec<Stretch> = Vec::new();
     let mut laps: Vec<&FuelLap> = saved.fuel_laps.iter().filter(|l| l.lap > 1 && !l.refuel && l.used > 0.0).collect();
@@ -1966,6 +2069,50 @@ mod tests {
         let mut l = live(1, 0.0, 100.0);
         l.total_laps = 12;
         assert_eq!(plan(&barcelona(23), &l, Some(7.16), None).total_laps, Some(12));
+    }
+
+    #[test]
+    fn another_race_than_the_planned_one_watches_fuel_only() {
+        let mut s = Strategy::load(None);
+        s.saved.race = Some(Race {
+            name: "Chorvatsko".into(),
+            track: "Dragon Trail - Seaside".into(),
+            laps: Some(23),
+            pit_required: true,
+            mandatory: Some("SS".into()),
+            ..Default::default()
+        });
+        let live =
+            |lap: i16, fuel: f32| Live { lap, total_laps: 9, frac: 0.1, fuel, capacity: 100.0, car_code: 3363, ..Default::default() };
+        // Weekly challenge, 9 laps, fuel burns 12 l a lap
+        s.update_live(live(1, 100.0));
+        let p = s.plan();
+        assert!(p.adhoc && p.calls[0].text.contains("spotřebu změřím"), "{:?}", p.calls);
+        assert!(!p.calls.iter().any(|c| c.level == "box"), "nothing owed: no mandatory stop of the planned race");
+        for lap in 1..=3 {
+            s.lap_done(lap, 12.0, false, Some(147_000));
+            s.update_live(live(lap + 1, 100.0 - 12.0 * lap as f32));
+        }
+        let p = s.plan();
+        assert_eq!(p.fuel_per_lap.map(|f| (f * 10.0).round()), Some(120.0));
+        assert!(!p.calls.iter().any(|c| c.text.contains("směs")), "{:?}", p.calls);
+        assert!(p.calls[0].text.contains("hlídám podle spotřeby"));
+        assert!(s.saved.fuel_laps.is_empty(), "the planned race keeps nothing");
+        // 64 l with ~6 laps of 12 l to go is not enough: a stop
+        assert!(p.window.is_some(), "{:?}", p.calls);
+        // A challenge without consumption: no fuel figure, no stop
+        let mut s2 = Strategy::load(None);
+        s2.saved.race = s.saved.race.clone();
+        let live2 = |lap: i16| Live { lap, total_laps: 6, frac: 0.1, fuel: 100.0, capacity: 100.0, car_code: 3300, ..Default::default() };
+        s2.update_live(live2(1));
+        s2.lap_done(1, 0.0, false, Some(87_000));
+        s2.update_live(live2(2));
+        let p = s2.plan();
+        assert!(p.adhoc && p.no_fuel && p.calls[0].text.contains("bez spotřeby"), "{:?}", p.calls);
+        assert!(p.window.is_none() && !p.calls.iter().any(|c| c.level == "box"));
+        // The planned race itself (23 laps) is planned as before
+        s2.update_live(Live { lap: 1, total_laps: 23, fuel: 100.0, capacity: 100.0, ..Default::default() });
+        assert!(!s2.plan().adhoc);
     }
 
     #[test]
