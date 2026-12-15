@@ -1318,6 +1318,9 @@
         <button id="prCount">Počítat kola</button>
       </div>
       <div class="pnote">Označ směs, na které jedeš. Výměnu gum v boxu pozná aplikace sama (stejná směs); jinou směs stačí ťuknout. Kola automatu vypni tlačítkem „Počítat kola“.</div>
+      <div class="prow" id="prRelabel"><label>Kola na této trati na <select id="prRlFrom"></select></label>
+        <label>byla ve skutečnosti na <select id="prRlTo"></select></label>
+        <div class="chips"><button id="prRlGo">Přeznačit</button></div></div>
     </div>
 
     <div class="card practice-only wide2"><h2>Výsledky tréninku</h2>
@@ -3427,7 +3430,10 @@
 
   // "SS" → "sportovní měkké": S = soft (měkké), M = medium (střední), H = hard (tvrdé)
   const COMPOUND_NAMES = { S: 'měkké', M: 'střední', H: 'tvrdé' };
-  const chip = c => `${c}<small style="display:block;font-size:10px;font-weight:500;opacity:.75">${COMPOUND_NAMES[c[1]] || ''}</small>`;
+  // The game in Czech abbreviates the other way round: kind Z/S/K (závodní, sportovní, komfortní)
+  // + M/S/T (měkké, střední, tvrdé) – sports soft is "SM" there (15 Dec: SM in the game = SS here)
+  const gameCode = c => ({ R: 'Z', S: 'S', C: 'K' }[c[0]] || c[0]) + ({ S: 'M', M: 'S', H: 'T' }[c[1]] || c[1]);
+  const chip = c => `${c}<small style="display:block;font-size:10px;font-weight:500;opacity:.75">${COMPOUND_NAMES[c[1]] || ''} · ve hře ${gameCode(c)}</small>`;
   function compoundsFor(st) {
     const m = (st.mandatory || 'R').charAt(0).toUpperCase();
     const kind = ['R', 'S', 'C'].includes(m) ? m : 'R';
@@ -5546,6 +5552,16 @@
     await loadPractice();
   });
   $('prChips').addEventListener('click', e => { const b = e.target.closest('button'); if (b) prAction('practice_compound', { compound: b.dataset.c }); });
+  {
+    const all = ['R', 'S', 'C'].flatMap(k => ['S', 'M', 'H'].map(c => k + c));
+    const opts = all.map(c => `<option value="${c}">${c} (ve hře ${gameCode(c)})</option>`).join('');
+    $('prRlFrom').innerHTML = opts; $('prRlTo').innerHTML = opts;
+    $('prRlGo').onclick = async () => {
+      const from = $('prRlFrom').value, to = $('prRlTo').value;
+      if (from === to || !confirm(`Všechna tréninková kola na této trati zapsaná jako ${from} přeznačit na ${to}?`)) return;
+      await prAction('practice_relabel', { value: from, compound: to });
+    };
+  }
   $('prNewSet').onclick = () => prAction('practice_new_set');
   $('prCount').onclick = () => prAction('practice_counting', { value: lastData.strategy?.practice?.counting ? '0' : '1' });
   $('prTrack').addEventListener('change', async () => { await prAction('practice_track', { value: $('prTrack').value }); await loadPractice(); });

@@ -646,6 +646,34 @@ impl Practice {
         Some(name.trim().to_string())
     }
 
+    /// Laps of the practice track recorded on compound `from` were on `to` (a wrong tyre chip –
+    /// 15 Dec: the game in Czech calls sports soft "SM"); tyre lives move along. Returns how many.
+    pub fn relabel(&mut self, from: &str, to: &str) -> usize {
+        let (from, to) = (from.to_uppercase(), to.to_uppercase());
+        let key = track_key(&self.saved.track);
+        let mut n = 0;
+        for l in self.saved.laps.iter_mut().filter(|l| track_key(&l.track) == key && l.compound == from) {
+            l.compound = to.clone();
+            n += 1;
+        }
+        self.saved.life = std::mem::take(&mut self.saved.life)
+            .into_iter()
+            .map(|(k, v)| {
+                let p: Vec<&str> = k.split('|').collect();
+                if p.len() == 4 && p[1] == key && p[2] == from {
+                    (format!("{}|{}|{}|{}", p[0], p[1], to, p[3]), v)
+                } else {
+                    (k, v)
+                }
+            })
+            .collect();
+        if self.saved.compound.as_deref() == Some(from.as_str()) {
+            self.saved.compound = Some(to);
+        }
+        self.save();
+        n
+    }
+
     /// The driver chose the practice track.
     pub fn set_track(&mut self, name: &str) {
         self.saved.track = self.canonical(name);
@@ -1195,6 +1223,17 @@ mod tests {
         p.set_track("Fuji");
         p.shape(&circle(720.0));
         assert!(p.saved.shapes.iter().any(|s| s.track == "Fuji"));
+    }
+
+    #[test]
+    fn laps_on_a_wrong_compound_are_relabelled() {
+        let mut p = practice();
+        p.new_set(Some("RS"));
+        p.lap_done(1, "", 8.0, false, Some(123_000), true);
+        p.lap_done(1, "", 8.0, false, Some(122_000), true);
+        assert_eq!(p.relabel("rs", "ss"), 2);
+        assert!(p.saved.laps.iter().all(|l| l.compound == "SS"));
+        assert_eq!(p.saved.compound.as_deref(), Some("SS"));
     }
 
     #[test]
