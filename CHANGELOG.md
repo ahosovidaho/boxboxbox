@@ -2,6 +2,11 @@
 
 ## BOXBOXBOX 0.8.0-fork1 – rozpracováno
 
+- **Směsi: české zkratky ze hry a přeznačení kol.** GT7 v češtině zkracuje obráceně
+  (sportovní měkké = „SM“, u nás SS). Volba směsi v Tréninku ukazuje i zkratku ze hry
+  („měkké · ve hře SM“). Nový řádek „Kola na této trati na RS byla ve skutečnosti na SS →
+  Přeznačit“ opraví tréninková kola i výdrž gum (`practice_relabel`).
+
 - **Neplánovaný závod (týdenní výzvy, offline závody).** V režimu Závod, když GT7 jede závod
   s jiným počtem kol než vybraný závod, se od prvního kola počítá zvlášť: palivo podle toho,
   co auto spálí (po kole bez úbytku „bez spotřeby paliva“ – žádné hlášení paliva ani boxů),
