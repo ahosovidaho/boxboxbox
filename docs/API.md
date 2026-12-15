@@ -153,6 +153,7 @@ Typy: `Option<T>` = může být `null`, `Vec<T>` = pole, `&'static str` = řetě
 | `add_now_max` | `Option<f32>` |  |
 | `fuel_step_lap` | `Option<i16>` | The consumption changed during the race (new stretch since this lap) |
 | `track_mismatch` | `Option<String>` | The laps are driven on another track than the race's (see [`Strategy::track_mismatch`]) |
+| `adhoc` | `bool` | GT7 runs another race than the planned one: fuel only, from what the car burns |
 | `window` | `Option<[i16; 2]>` | Next stop: enter the pit at the end of one of these laps |
 | `target_lap` | `Option<i16>` | Next stop of the recommended strategy (box at the end of this lap) |
 | `laps_to_box` | `Option<i16>` | Laps until that stop (0 = box at the end of this lap) |
