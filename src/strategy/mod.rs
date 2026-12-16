@@ -685,6 +685,11 @@ impl Strategy {
             // A guessed compound (not confirmed after the stop) counts for the fuel effect, not for
             // the wear of a compound (Spa 23 Nov: RS laps fitted as RM)
             let compound = st.compound.clone().filter(|_| st.confirmed || st.start <= 0.0).unwrap_or_default();
+            // A refuel without new tyres starts a run of its own: the fuel load jumps while the
+            // tyres keep ageing, which is what tells the two apart (16 Dec, Seaside: 23 laps on
+            // one set, one stop for fuel only – no wear was learnt)
+            let refuels = self.saved.stops.iter().filter(|s| s.lap < f.lap && s.lap as f32 > st.start).count();
+            let run = run * 100 + refuels;
             laps.push((compound, degr::Obs { run, age: at - st.start, fuel, secs: ms as f32 / 1000.0 }));
         }
         let all: Vec<degr::Obs> = laps.iter().map(|(_, o)| *o).collect();
@@ -721,6 +726,11 @@ impl Strategy {
             first -= 1;
         }
         if first == laps.len() - 1 {
+            return;
+        }
+        // A pit lap that began slowly from the pit is a start from the garage, not a stop
+        // (16 Dec: 126.4 s after a start from the pit gave a "pit loss" of 5.1 s)
+        if laps[first].out {
             return;
         }
         let mut lost: Vec<&practice::PracticeLap> = laps[first..laps.len() - 1].iter().collect();
@@ -1928,6 +1938,10 @@ fn calls(p: &Plan, live: &Live) -> Vec<Call> {
     let add = |v: Option<f32>| {
         if p.no_fuel {
             return String::new();
+        }
+        // A stop for tyres only (16 Dec: "dotankovat +0,0" after the fuel stop)
+        if v.is_some_and(|v| v < 0.5) {
+            return " · jen gumy, netankovat".into();
         }
         v.map_or(String::new(), |v| format!(" · dotankovat +{}", fmt1(v)))
             + &p.next_stop_fuel_max.map_or(String::new(), |m| format!(" (naplno +{})", fmt1(m)))
