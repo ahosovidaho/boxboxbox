@@ -2,6 +2,11 @@
 
 ## BOXBOXBOX 0.8.0-fork1 – rozpracováno
 
+- **Shuffle race: povinná zastávka bez spěchu.** Bez paliva i opotřebení je zastávka jen
+  povinnost a stojí v každém kole stejně: místo „BOX na konci tohoto kola · dotankovat +0,0“
+  od 1. kola hlásí „Povinná zastávka: kdykoli, nejpozději na konci N. kola“ a BOX až v posledním
+  kole, kdy se dá stihnout. Bez spotřeby se nikde nepíše „dotankovat“.
+
 - **Směsi: české zkratky ze hry a přeznačení kol.** GT7 v češtině zkracuje obráceně
   (sportovní měkké = „SM“, u nás SS). Volba směsi v Tréninku ukazuje i zkratku ze hry
   („měkké · ve hře SM“). Nový řádek „Kola na této trati na RS byla ve skutečnosti na SS →

@@ -1926,14 +1926,28 @@ fn calls(p: &Plan, live: &Live) -> Vec<Call> {
         calls.push(call("info", "Vyber závod, ať vím počet kol a pravidla.".into()));
     }
     let add = |v: Option<f32>| {
+        if p.no_fuel {
+            return String::new();
+        }
         v.map_or(String::new(), |v| format!(" · dotankovat +{}", fmt1(v)))
             + &p.next_stop_fuel_max.map_or(String::new(), |m| format!(" (naplno +{})", fmt1(m)))
     };
+    // Nothing wears and nothing burns (shuffle race): the stop is owed only by the rules and
+    // costs the same in any lap – "BOX" only in the last lap it can be made in (17 Dec: "BOX
+    // dotankovat +0,0" from the first lap on)
+    let last_stop_lap = p.total_laps.map(|t| t as i16 - 1);
+    let free_stop = p.no_fuel && p.no_wear && p.pit_required && !p.pit_done;
     let out_of_fuel = matches!(p.window, Some([_, b]) if p.stops_needed > 0 && b < lap);
     if out_of_fuel && p.stop_add.is_none() {
         calls.push(call("box", "BOX TEĎ – palivo nevystačí na další kolo!".into()));
     } else if let (Some(t), None) = (p.target_lap, p.stop_add) {
-        if t <= lap {
+        if free_stop && last_stop_lap.is_some_and(|l| lap < l) {
+            let l = last_stop_lap.unwrap_or_default();
+            calls.push(call(
+                "info",
+                format!("Povinná zastávka: kdykoli, nejpozději na konci {l}. kola (bez paliva a opotřebení je jedno kdy)"),
+            ));
+        } else if t <= lap {
             calls.push(call("box", format!("BOX na konci tohoto kola{}", add(p.next_stop_fuel))));
         } else {
             let window = match p.window {
@@ -2069,6 +2083,33 @@ mod tests {
         let mut l = live(1, 0.0, 100.0);
         l.total_laps = 12;
         assert_eq!(plan(&barcelona(23), &l, Some(7.16), None).total_laps, Some(12));
+    }
+
+    #[test]
+    fn a_shuffle_race_owes_its_stop_without_hurry() {
+        let mut s = Strategy::load(None);
+        s.saved.race = Some(Race {
+            name: "Vikiho závod".into(),
+            track: "Nurburgring Nordschleife".into(),
+            laps: Some(6),
+            pit_required: true,
+            mandatory: Some("RS".into()),
+            start_compound: Some("RS".into()),
+            no_fuel: true,
+            no_wear: true,
+            ..Default::default()
+        });
+        let mut texts = vec![];
+        for lap in 1..=5i16 {
+            s.update_live(Live { lap, total_laps: 6, frac: 0.5, fuel: 100.0, capacity: 100.0, ..Default::default() });
+            if lap > 1 {
+                s.lap_done(lap - 1, 0.0, false, Some(470_000));
+            }
+            let p = s.plan();
+            assert!(!p.calls.iter().any(|c| c.text.contains("dotankovat")), "{:?}", p.calls);
+            texts.push((p.calls.iter().any(|c| c.level == "box"), p.calls.iter().any(|c| c.text.contains("nejpozději na konci 5."))));
+        }
+        assert_eq!(texts, [(false, true), (false, true), (false, true), (false, true), (true, false)]);
     }
 
     #[test]
