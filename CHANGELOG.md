@@ -2,6 +2,13 @@
 
 ## BOXBOXBOX 0.8.0-fork1 – rozpracováno
 
+- **Po Chorvatsku 16. 12.**
+  - Opotřebení se naučí i ze závodu na jedné sadě se zastávkou jen na palivo: tankování začíná
+    nový úsek (palivo skočí, gumy stárnou dál), a to fit stačí k oddělení paliva a gum.
+    Dřív se z takového závodu nenaučilo nic.
+  - Zastávka jen na gumy hlásí „BOX … · jen gumy, netankovat“ místo „dotankovat +0,0“.
+  - Start z boxu v tréninku se už nepočítá jako měření ztráty v boxech (dával 5,1 s).
+
 - **Shuffle race: povinná zastávka bez spěchu.** Bez paliva i opotřebení je zastávka jen
   povinnost a stojí v každém kole stejně: místo „BOX na konci tohoto kola · dotankovat +0,0“
   od 1. kola hlásí „Povinná zastávka: kdykoli, nejpozději na konci N. kola“ a BOX až v posledním
