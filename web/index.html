@@ -698,6 +698,11 @@
   #preRace .row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
   #preRace button { background: #232329; color: var(--text); border: 1px solid #34343c; border-radius: 8px; padding: 5px 10px; font: 600 12px -apple-system, system-ui, sans-serif; }
   #preRace button.main { background: #E10600; border-color: #E10600; color: #fff; }
+  table.cmp { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.cmp th { text-align: left; font-weight: 600; color: var(--label); font-size: 11px; padding: 4px 6px; border-bottom: 1px solid #26262c; }
+  table.cmp td { padding: 6px; vertical-align: top; border-bottom: 1px solid #1d1d22; font-variant-numeric: tabular-nums; }
+  table.cmp tr.cmpbest td:first-child b { color: var(--green); }
+  table.cmp tr.cmpnote td { color: var(--yellow); font-size: 12px; padding-top: 0; }
   .prep { background: #16161a; border-radius: 9px; padding: 7px 9px 7px 30px; position: relative; font-size: 12px; line-height: 1.4; color: var(--dim); }
   .prep b { display: block; color: var(--text); font-size: 13px; }
   .prep::before { position: absolute; left: 9px; top: 7px; font: 700 13px -apple-system, system-ui, sans-serif; }
@@ -1346,6 +1351,10 @@
       <div id="prLaps"><span class="muted">–</span></div>
     </div>
 
+    <div class="card practice-only wide2" id="cmpCard"><h2>Porovnání aut pro závod</h2>
+      <div id="cmpBody"><span class="muted">–</span></div>
+    </div>
+
     <div class="card race-only"><h2>Palivo</h2>
       <div class="stbig" id="stFuelBig">–</div>
       <div class="kvs">
@@ -1907,6 +1916,7 @@
     if (n === 8) loadSetups(true);
     if (n === 9) loadTraces();
     if (n === 5) loadPrep();
+    if (n === 5 && appMode === 'practice') setTimeout(() => loadCompare(true), 0);
     if (n === 10) loadTrackPage();
     if (n === 11) { loadStorage(); loadTracks(); }
     if (n === 12) loadRefs();
@@ -5783,6 +5793,40 @@
       }).join('') || '<small>Žádný naplánovaný závod.</small>';
     } catch { $('raceList').innerHTML = '<small>Kalendář nedostupný – vyplň ručně.</small>'; }
   }
+  // ---------- Which car for the race: practice of each car on the race track ----------
+  const cmpLap = ms => { const s = ms / 1000, m = Math.floor(s / 60); return `${m}:${(s - m * 60).toFixed(3).padStart(6, '0').replace('.', ',')}`; };
+  var cmpKey = '', cmpBusy = false; // var: showPage may call loadCompare before this line runs
+  async function loadCompare(force) {
+    if (cmpBusy) return;
+    const key = (lastData.strategy && lastData.strategy.practice && lastData.strategy.practice.laps) + '|' + (stRace ? stRace.id + stRace.track : '');
+    if (!force && key === cmpKey) return;
+    cmpBusy = true;
+    try {
+      const c = await (await fetch('api/strategy/compare', { cache: 'no-store' })).json();
+      cmpKey = key;
+      renderCompare(c);
+    } catch {}
+    cmpBusy = false;
+  }
+  function renderCompare(c) {
+    const el = $('cmpBody');
+    if (!c.race) { el.innerHTML = '<span class="muted">Vyber závod ve Strategii – porovnají se auta, se kterými jsi na jeho trati trénoval.</span>'; return; }
+    const mult = [c.wear_mult != null ? `opotřebení ×${nf(c.wear_mult, 0)}` : '', c.fuel_mult != null ? `spotřeba ×${nf(c.fuel_mult, 0)}` : ''].filter(Boolean).join(', ');
+    const head = `<div class="muted" style="margin-bottom:8px">${esc(c.race)} · ${esc(c.track)}${c.laps ? ` · ${c.laps} kol` : ''}${mult ? ` · jen kola s ${mult}` : ''}</div>`;
+    if (!c.cars.length) { el.innerHTML = head + '<span class="muted">Na trati závodu zatím žádná čistá kola s jeho násobky.</span>'; return; }
+    const rows = c.cars.map((x, i) => `<tr class="${i === 0 && c.cars.length > 1 ? 'cmpbest' : ''}">
+        <td><b>${esc(x.name)}</b><br><small class="muted">${x.laps} ${x.laps === 1 ? 'kolo' : x.laps < 5 ? 'kola' : 'kol'} · ${esc(x.last.replace(/^\d{4}-(\d\d)-(\d\d) (.*)$/, (_, m, d, t) => `${+d}. ${+m}. ${t}`))}</small></td>
+        <td>${cmpLap(x.best_ms)}</td><td>${cmpLap(x.median_ms)}</td>
+        <td>±${nf(x.spread_s, 2)} s${x.mistakes ? `<br><small class="muted">${x.mistakes}× chyba</small>` : ''}</td>
+        <td>${x.fuel_per_lap != null ? nf(x.fuel_per_lap, 2) + ' l' : '–'}</td>
+        <td>${x.longest_run} kol</td>
+        <td>${x.behind_s == null ? '–' : x.behind_s < 0.05 ? '<b>nejlepší</b>' : '+' + nf(x.behind_s, 1) + ' s'}${x.plan ? `<br><small class="muted">${esc(x.plan)}</small>` : ''}</td>
+      </tr>${x.notes.length ? `<tr class="cmpnote"><td colspan="7">${x.notes.map(esc).join(' · ')}</td></tr>` : ''}`).join('');
+    el.innerHTML = head + `<div style="overflow-x:auto"><table class="cmp"><thead><tr><th>Auto</th><th>Nejlepší</th><th>Typické</th><th>Konzistence</th><th>Palivo/kolo</th><th>Nejdelší stint</th><th>Závod</th></tr></thead><tbody>${rows}</tbody></table></div>`
+      + '<div class="muted" style="margin-top:6px;font-size:12px">Závod = typické kolo × počet kol + co stojí nejlepší plán (zastávky, tankování, opotřebení, váha paliva). Nastavení auta porovnání nerozliší.</div>';
+  }
+  setInterval(() => { if (appMode === 'practice' && page === 5) loadCompare(false); }, 15e3);
+
   // ---------- Before a championship race (30 min before to 15 min after its start) ----------
   // What would make the race go wrong: another race selected, rules that cannot be (a stop in a
   // one-lap race), the mode, the car, and what practice has not measured yet.
