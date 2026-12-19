@@ -1235,7 +1235,7 @@
       <div class="card" id="tVoice" hidden></div>
     </div>
   </div>
-  <div id="p3prog" hidden><div class="card" id="tProg"></div></div>
+  <div id="p3prog" hidden><div class="card" id="tRecords"><span class="muted">Načítám rekordy…</span></div><div class="card" id="tProg"></div></div>
   <div id="p3ref" hidden>
     <div id="vLeft">
       <div class="card"><div class="lhead"><span><b style="font-size:15px">Referenční kola</b><br><span class="muted" style="font-size:13px">Z přehrávání v GT7 (online žebříček) nebo nejlepší kolo z tvého záznamu.</span></span><span class="seg"><button class="on" type="button" data-goto="12">Nahrát / spravovat</button></span></div></div>
@@ -2701,7 +2701,29 @@
     const word = { done: 'splněno', done_warn: 'splněno, výjezd horší', missed: 'nesplněno', cancelled: 'zrušeno' }[t.status] || t.status;
     return `<div class="trow" data-sheet="${t.n}"><span class="tchip" style="background:${t.status === 'done' ? '#1F7A45' : '#2A2A31'};color:#fff">T${t.n}</span><div><b>${esc(t.short)}</b><small>${esc(t.label)} · ${esc(t.track || '')}</small></div><span style="font-size:13px;color:${col};white-space:nowrap">${word} · ${esc(tTime(t.finished || t.created))}</span></div>`;
   }
+  // Personal records over all sessions: per track the cars, best and theoretical lap
+  async function loadRecords() {
+    let d;
+    try { d = await (await fetch('api/records', { cache: 'no-store' })).json(); } catch { return; }
+    const recs = d.records || [];
+    const el = $('tRecords');
+    if (!recs.length) { el.innerHTML = '<h2 style="margin:0">Osobní rekordy</h2><p class="muted" style="font-size:14px">Zatím žádné vyhodnocené kolo na známé trati.</p>'; return; }
+    const lapT = ms => { const s = ms / 1000, m = Math.floor(s / 60); return `${m}:${(s - m * 60).toFixed(3).padStart(6, '0').replace('.', ',')}`; };
+    const day = d => { const x = new Date(d); return isNaN(x) ? '' : x.toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric', year: '2-digit' }); };
+    const tracks = {};
+    recs.forEach(r => { (tracks[r.track] = tracks[r.track] || []).push(r); });
+    const cur = coachData && coachData.track;
+    const order = Object.keys(tracks).sort((a, b) => (b === cur) - (a === cur) || Math.max(...tracks[b].map(r => +new Date(r.date))) - Math.max(...tracks[a].map(r => +new Date(r.date))));
+    el.innerHTML = `<div class="lhead"><h2 style="margin:0">Osobní rekordy</h2><span class="muted" style="font-size:13px">nejlepší kolo ze všech záznamů · teoretické = tvé nejlepší zatáčky v jedné session</span></div>`
+      + order.map(t => {
+        const rows = tracks[t].sort((a, b) => a.best_ms - b.best_ms).map((r, i) => `<tr><td>${i === 0 ? '<b>' + esc(r.car_name) + '</b>' : esc(r.car_name)}</td><td>${lapT(r.best_ms)}</td>`
+          + `<td>${r.theoretical_ms ? lapT(r.theoretical_ms) + ` <small class="muted">−${nf((r.best_ms - r.theoretical_ms) / 1000, 2)}</small>` : '–'}</td>`
+          + `<td class="muted">${day(r.date)} · ${r.sessions}× · ${r.laps} kol</td></tr>`).join('');
+        return `<h3 style="margin:14px 0 4px;font-size:15px">${esc(t)}${t === cur ? ' <small class="muted">· teď</small>' : ''}</h3><table class="cmp"><thead><tr><th>Auto</th><th>Rekord</th><th>Teoreticky</th><th>Kdy · session · kola</th></tr></thead><tbody>${rows}</tbody></table>`;
+      }).join('');
+  }
   function renderProgTab() {
+    loadRecords();
     const done = trainData.done || [];
     const ok = done.filter(t => t.status === 'done').length;
     $('tProg').innerHTML = `<div class="lhead"><h2 style="margin:0">Pokrok</h2><span class="muted" style="font-size:13px">${ok} z ${done.length} úkolů splněno</span></div>`
@@ -4102,6 +4124,13 @@
     }
     VO.lastLaps = laps.length;
     const practice = appMode === 'practice';
+    // A personal record of the car on the track (any day): said once
+    const pb = d.strategy && d.strategy.practice && d.strategy.practice.record;
+    if (pb) {
+      const k = pb[0] + '|' + pb[1];
+      if (VO.pbKey == null) VO.pbKey = k;
+      else if (k !== VO.pbKey) { VO.pbKey = k; say(`Nový osobní rekord, o ${nf((pb[2] - pb[1]) / 1000, 2)} sekundy`, 1, 'pb|' + k, 60); }
+    } else if (VO.pbKey == null) VO.pbKey = '';
     // The selected race is on while the dashboard is in practice mode: it would not be recorded
     const hint = d.strategy && d.strategy.practice && d.strategy.practice.race_hint;
     if (hint && practice && driving) say(hint, 0, 'racehint|' + d.lap, 600);

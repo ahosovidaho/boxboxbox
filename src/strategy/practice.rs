@@ -330,6 +330,8 @@ pub struct Practice {
     pub missed_laps: u32,
     /// Fuel at the start of the lap that is being finished (set just before [`Practice::lap_done`])
     pub fuel_start: Option<f32>,
+    /// The last lap beat the best of the car on the track (any day): (lap end, ms, previous best)
+    pub record: Option<(String, i32, i32)>,
 }
 
 impl Practice {
@@ -355,6 +357,7 @@ impl Practice {
             layout_warning: None,
             missed_laps: 0,
             fuel_start: None,
+            record: None,
         };
         if changed {
             p.save();
@@ -694,6 +697,24 @@ impl Practice {
         }
         self.save();
         n
+    }
+
+    /// After a lap: a personal record of the car on the track (any day, clean laps)?
+    pub fn check_record(&mut self) {
+        let Some(last) = self.saved.laps.last() else { return };
+        if !(last.clean && last.counted && !last.wrong_layout && last.ms > 0) {
+            return;
+        }
+        let key = track_key(&last.track);
+        let n = self.saved.laps.len();
+        let prev = self.saved.laps[..n - 1]
+            .iter()
+            .filter(|l| l.car == last.car && l.clean && l.counted && !l.wrong_layout && l.ms > 0 && track_key(&l.track) == key)
+            .map(|l| l.ms)
+            .min();
+        if let Some(prev) = prev.filter(|p| last.ms < *p) {
+            self.record = Some((last.at.clone(), last.ms, prev));
+        }
     }
 
     /// The driver chose the practice track.
@@ -1281,6 +1302,22 @@ mod tests {
         p.set_track("Fuji");
         p.shape(&circle(720.0));
         assert!(p.saved.shapes.iter().any(|s| s.track == "Fuji"));
+    }
+
+    #[test]
+    fn a_personal_record_is_noticed() {
+        let mut p = practice();
+        p.new_set(Some("RS"));
+        p.lap_done(1, "", 7.0, false, Some(122_000), true);
+        p.check_record();
+        assert!(p.record.is_none(), "the first lap is no record");
+        p.lap_done(1, "", 7.0, false, Some(121_500), true);
+        p.check_record();
+        assert_eq!(p.record.as_ref().map(|r| (r.1, r.2)), Some((121_500, 122_000)));
+        // Another car: its own records
+        p.lap_done(2, "", 7.0, false, Some(119_000), true);
+        p.check_record();
+        assert_eq!(p.record.as_ref().map(|r| r.1), Some(121_500));
     }
 
     #[test]
