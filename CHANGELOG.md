@@ -6,6 +6,8 @@
   - Závod bez spotřeby (shuffle) se zapisuje: kola s časy jdou do závodu a do Rekapu. Dřív se
     kolo bez úbytku paliva zahodilo, takže ze shuffle závodů nezůstalo nic.
   - Závod na 1 kolo s povinnou zastávkou nehlásí „BOX“, ale upozorní, že zastávka nejde.
+  - V režimu Trénink, když GT7 jede závod s počtem kol vybraného závodu kolem jeho startu
+    (hodinu před až 3 h po), dashboard napíše i řekne „Jedeš závod … – přepni na ZÁVOD“.
   - Trénink neukládá kola závodu GT7 na jiné trati (30kolové závody s Hondou Beat se uložily
     jako 240 kol „jiné varianty“ Seaside).
 

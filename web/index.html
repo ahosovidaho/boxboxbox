@@ -4060,6 +4060,9 @@
     }
     VO.lastLaps = laps.length;
     const practice = appMode === 'practice';
+    // The selected race is on while the dashboard is in practice mode: it would not be recorded
+    const hint = d.strategy && d.strategy.practice && d.strategy.practice.race_hint;
+    if (hint && practice && driving) say(hint, 0, 'racehint|' + d.lap, 600);
     // Race: box, fuel and tyre calls (not the instructions about the app)
     const st = d.strategy;
     if (cfg.voRace && st && !practice && driving) {
@@ -5499,7 +5502,7 @@
   }
   function renderPractice(d) {
     const ps = d.strategy.practice;
-    const key = `${ps.laps}|${ps.track}|${ps.compound}|${ps.set_age}|${ps.counting}|${ps.wear_mult}|${ps.fuel_mult}|${d.car_code}|${ps.layout_warning}|${ps.track_length_m}|${stRace ? stRace.track + Object.keys(stRace.tyres || {}).join() : ''}`;
+    const key = `${ps.laps}|${ps.track}|${ps.compound}|${ps.set_age}|${ps.counting}|${ps.wear_mult}|${ps.fuel_mult}|${d.car_code}|${ps.layout_warning}|${ps.race_hint}|${ps.track_length_m}|${stRace ? stRace.track + Object.keys(stRace.tyres || {}).join() : ''}`;
     if (!prData || (prData.state && prData.state.laps !== ps.laps)) { if (!prBusy) { loadPractice(); loadPrep(); } }
     const big = ps.compound ? `${ps.compound} <small>${ps.set_age + 1}. kolo na sadě</small>` : 'Vyber směs';
     if ($('prBig').innerHTML !== big) $('prBig').innerHTML = big;
@@ -5508,11 +5511,11 @@
     if (document.activeElement !== $('prTrack')) $('prTrack').value = ps.track;
     if (document.activeElement !== $('prWear')) $('prWear').value = ps.wear_mult;
     if (document.activeElement !== $('prFuel')) $('prFuel').value = ps.fuel_mult;
-    const info = ps.layout_warning || (!ps.track ? 'Trať se pozná podle mapy, pokud už jsi na ní trénoval. Jinak napiš trať i variantu (např. Nürburgring GP) – stejně jako v nastavení závodu.'
+    const info = ps.race_hint || ps.layout_warning || (!ps.track ? 'Trať se pozná podle mapy, pokud už jsi na ní trénoval. Jinak napiš trať i variantu (např. Nürburgring GP) – stejně jako v nastavení závodu.'
       : ps.track_length_m ? `Varianta uložená podle tvaru kola · délka ${nf(ps.track_length_m / 1000, 2)} km. Jiná varianta téže trati = jiný název.`
       : 'Tvar trati se uloží po prvním celém kole.');
     setText('prTrackInfo', info + (prData && prData.setup ? ` · setup: ${prData.setup}` : prData ? ' · bez setupu (stránka Nastavení auta)' : ''));
-    $('prTrackInfo').classList.toggle('bad', !!ps.layout_warning);
+    $('prTrackInfo').classList.toggle('bad', !!(ps.layout_warning || ps.race_hint));
     renderFromRace(ps);
     // No compound chosen: laps are not kept – say it loudly
     const noC = !ps.compound;
