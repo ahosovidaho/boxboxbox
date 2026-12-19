@@ -111,6 +111,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/strategy/preview", axum::routing::post(strategy_preview))
         .route("/api/strategy/action", axum::routing::post(strategy_action))
         .route("/api/strategy/custom", axum::routing::post(strategy_custom))
+        .route("/api/strategy/compare", get(compare_cars))
         .route("/api/practice", get(practice_state))
         .route("/api/setups", get(setups_list).post(setups_save))
         .route("/api/setups/action", axum::routing::post(setups_action))
@@ -125,6 +126,19 @@ struct CustomBody {
     stints: Vec<strategy::CustomStint>,
     /// Follow it in the race (unchanged when missing)
     follow: Option<bool>,
+}
+
+/// The cars driven in practice on the selected race's track, side by side
+/// ([`strategy::compare::Comparison`]).
+async fn compare_cars(State(s): State<AppState>) -> impl IntoResponse {
+    let st = s.strategy.clone();
+    let body = tokio::task::spawn_blocking(move || {
+        let st = st.lock().unwrap_or_else(|e| e.into_inner());
+        serde_json::to_string(&st.compare_cars()).unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default();
+    json_body(body)
 }
 
 async fn strategy_custom(State(s): State<AppState>, Json(b): Json<CustomBody>) -> impl IntoResponse {

@@ -10,6 +10,7 @@
 //!
 //! Saved in `strategy.json` in the data folder, so a restart keeps the race and the calibration.
 
+pub mod compare;
 pub mod courses;
 pub mod degr;
 pub mod handling;

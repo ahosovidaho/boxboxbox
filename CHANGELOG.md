@@ -2,6 +2,12 @@
 
 ## BOXBOXBOX 0.8.0-fork1 – rozpracováno
 
+- **Porovnání aut pro závod** (Strategie v režimu Trénink). Auta s čistými koly na trati
+  vybraného závodu a s jeho násobky: nejlepší a typické kolo, konzistence (rozptyl bez chyb,
+  počet chyb), spotřeba, nejdelší stint, odhad celého závodu (typické kolo × kola + nejlepší
+  plán) a ztráta na nejlepší auto. Upozorní na málo kol, neověřenou výdrž gum (stint pod 8 kol),
+  ještě se zlepšující tempo a nezměřenou spotřebu. `GET /api/strategy/compare`.
+
 - **Kontrola před závodem šampionátu.** 30 min před startem závodu z kalendáře (až 15 min po
   něm) se vpravo nahoře na každé stránce ukáže, co by závod pokazilo: jiný nebo žádný vybraný
   závod (tlačítko „Vybrat z kalendáře“), vybraný závod se liší od kalendáře, povinná zastávka
