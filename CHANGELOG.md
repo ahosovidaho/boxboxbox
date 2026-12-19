@@ -2,6 +2,12 @@
 
 ## BOXBOXBOX 0.8.0-fork1 – rozpracováno
 
+- **Kontrola před závodem šampionátu.** 30 min před startem závodu z kalendáře (až 15 min po
+  něm) se vpravo nahoře na každé stránce ukáže, co by závod pokazilo: jiný nebo žádný vybraný
+  závod (tlačítko „Vybrat z kalendáře“), vybraný závod se liší od kalendáře, povinná zastávka
+  v závodě na 1 kolo, režim, chybějící auto, povinná směs i se zkratkou ze hry a co trénink ještě
+  nezměřil (z Přípravy). „Skrýt“ platí pro ten závod.
+
 - **Automatický režim (výchozí).** Dashboard sám přepíná Trénink / Závod podle toho, co jede
   GT7: závod v GT7 (má počet kol) = Závod – vybraný závod, když sedí počet kol a čas (hodinu před
   až 3 h po startu z kalendáře), jinak neplánovaný závod; všechno ostatní = Trénink. U přepínače

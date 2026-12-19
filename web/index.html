@@ -687,6 +687,17 @@
   #prepCard { grid-column: 1 / -1; }
   #prepTitle b { color: var(--text); letter-spacing: 0; text-transform: none; font-size: 12px; margin-left: 6px; }
   #prepItems { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; }
+  /* Before a championship race: what to check (bottom right, over every page) */
+  #preRace { position: fixed; right: 14px; top: 72px; z-index: 50; max-width: 430px; background: #141418; border: 1px solid #2C2C33; border-left: 4px solid #E10600; border-radius: 12px; padding: 12px 14px; box-shadow: 0 10px 30px rgba(0,0,0,.5); font-size: 13px; color: var(--dim); }
+  #preRace b.t { display: block; color: var(--text); font-size: 15px; margin-bottom: 6px; }
+  #preRace .it { margin: 4px 0; padding-left: 18px; position: relative; line-height: 1.35; }
+  #preRace .it::before { content: '!'; position: absolute; left: 4px; color: var(--yellow); font-weight: 700; }
+  #preRace .it.pbad::before { color: var(--red); }
+  #preRace .it.pbad { color: var(--text); }
+  #preRace .it.pok::before { content: '✓'; color: var(--green); left: 2px; }
+  #preRace .row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  #preRace button { background: #232329; color: var(--text); border: 1px solid #34343c; border-radius: 8px; padding: 5px 10px; font: 600 12px -apple-system, system-ui, sans-serif; }
+  #preRace button.main { background: #E10600; border-color: #E10600; color: #fff; }
   .prep { background: #16161a; border-radius: 9px; padding: 7px 9px 7px 30px; position: relative; font-size: 12px; line-height: 1.4; color: var(--dim); }
   .prep b { display: block; color: var(--text); font-size: 13px; }
   .prep::before { position: absolute; left: 9px; top: 7px; font: 700 13px -apple-system, system-ui, sans-serif; }
@@ -992,6 +1003,7 @@
 <body>
 
 <div id="pages">
+<div id="preRace" hidden></div>
 <nav id="topnav" aria-label="Stránky" hidden>
   <span class="brand">BOX<i>BOX</i>BOX</span>
   <button class="modechip" type="button"></button>
@@ -5771,6 +5783,71 @@
       }).join('') || '<small>Žádný naplánovaný závod.</small>';
     } catch { $('raceList').innerHTML = '<small>Kalendář nedostupný – vyplň ručně.</small>'; }
   }
+  // ---------- Before a championship race (30 min before to 15 min after its start) ----------
+  // What would make the race go wrong: another race selected, rules that cannot be (a stop in a
+  // one-lap race), the mode, the car, and what practice has not measured yet.
+  let preCal = { at: 0, list: [] };
+  async function preCalendar() {
+    if (Date.now() - preCal.at < 10 * 60e3) return preCal.list;
+    try {
+      const docs = (await (await fetch(FIRESTORE, { cache: 'no-store' })).json()).documents || [];
+      preCal = { at: Date.now(), list: docs.map(fromCalendar).filter(r => r.date && !r.done) };
+    } catch { preCal.at = Date.now(); }
+    return preCal.list;
+  }
+  let preApply = null;
+  async function preRaceCheck() {
+    const el = $('preRace');
+    const now = Date.now();
+    const next = (await preCalendar()).map(r => ({ r, t: new Date(r.date).getTime() }))
+      .filter(x => !isNaN(x.t) && x.t - now <= 30 * 60e3 && now - x.t <= 15 * 60e3).sort((a, b) => a.t - b.t)[0];
+    const hideKey = next ? next.r.id + '|' + next.r.date : '';
+    if (!next || load('preHide') === hideKey) { el.hidden = true; return; }
+    await loadRace();
+    const r = next.r, sel = stRace, same = !!sel && sel.id === r.id, items = [];
+    preApply = null;
+    if (!same) {
+      items.push({ cls: 'pbad', text: sel && sel.name ? `Ve Strategii je vybraný jiný závod („${esc(sel.name)}“).` : 'Ve Strategii není vybraný závod.' });
+      preApply = r;
+    } else if ((sel.laps ?? null) !== (r.laps ?? null) || !!sel.no_fuel !== !!r.no_fuel || !!sel.no_wear !== !!r.no_wear || !!sel.pit_required !== !!r.pit_required || (sel.mandatory || null) !== (r.mandatory || null)) {
+      items.push({ cls: 'pbad', text: 'Vybraný závod se liší od kalendáře (kola, palivo, opotřebení, zastávka nebo směs).' });
+      preApply = r;
+    }
+    if (r.pit_required && r.laps != null && r.laps <= 1) items.push({ cls: 'pbad', text: 'Povinná zastávka v závodě na 1 kolo nejde – zkontroluj pravidla v kalendáři.' });
+    items.push(modeInfo.auto ? { cls: 'pok', text: 'Režim přepne automaticky na ZÁVOD.' }
+      : appMode === 'race' ? { cls: 'pok', text: 'Režim ZÁVOD.' } : { cls: 'pbad', text: 'Režim TRÉNINK a automatika vypnutá – přepni na ZÁVOD, jinak se závod nezapíše.' });
+    if (same && !r.shuffle && !sel.car) items.push({ cls: '', text: 'Není vybrané auto pro závod (Strategie) – plán počítá s autem, se kterým odstartuješ.' });
+    if (r.mandatory) items.push({ cls: 'pok', text: `Povinná směs ${esc(r.mandatory)} (ve hře ${gameCode(r.mandatory)}).` });
+    if (same && !r.no_fuel) {
+      try {
+        const b = await (await fetch('api/briefing', { cache: 'no-store' })).json();
+        ((b.prep && b.prep.items) || []).filter(i => i.status !== 'ok').slice(0, 3)
+          .forEach(i => items.push({ cls: i.status === 'missing' ? 'pbad' : '', text: esc(i.label) + ': ' + esc(i.todo || i.detail) }));
+      } catch {}
+    }
+    const mins = Math.round((next.t - now) / 60e3);
+    const when = mins > 0 ? `za ${mins} min` : mins === 0 ? 'teď' : `před ${-mins} min`;
+    el.innerHTML = `<b class="t">${r.shuffle ? '🎲 ' : ''}${esc(r.name)} · ${when}</b>`
+      + items.map(i => `<div class="it ${i.cls}">${i.text}</div>`).join('')
+      + `<div class="row">${preApply ? `<button class="main" data-pre="apply">Vybrat „${esc(r.name)}“ z kalendáře</button>` : ''}<button data-pre="strategy">Strategie</button><button data-pre="hide">Skrýt</button></div>`;
+    el.hidden = false;
+    el.dataset.key = hideKey;
+  }
+  $('preRace').addEventListener('click', async e => {
+    const b = e.target.closest('button[data-pre]');
+    if (!b) return;
+    if (b.dataset.pre === 'hide') { store('preHide', $('preRace').dataset.key); $('preRace').hidden = true; return; }
+    if (b.dataset.pre === 'strategy') { showPage(5); return; }
+    if (b.dataset.pre === 'apply' && preApply) {
+      const keep = stRace && stRace.id === preApply.id ? stRace : {};
+      const race = { ...keep, ...Object.fromEntries(Object.entries(preApply).filter(([, v]) => v != null && v !== '')) };
+      const saved = await stPost('api/strategy/race', race);
+      if (saved) { stRace = saved.race; preRaceCheck(); }
+    }
+  });
+  setTimeout(preRaceCheck, 3000);
+  setInterval(preRaceCheck, 60e3);
+
   $('raceList').addEventListener('click', e => {
     const b = e.target.closest('button');
     if (!b) return;
