@@ -2,6 +2,16 @@
 
 ## BOXBOXBOX 0.8.0-fork1 – rozpracováno
 
+- **Automatický režim (výchozí).** Dashboard sám přepíná Trénink / Závod podle toho, co jede
+  GT7: závod v GT7 (má počet kol) = Závod – vybraný závod, když sedí počet kol a čas (hodinu před
+  až 3 h po startu z kalendáře), jinak neplánovaný závod; všechno ostatní = Trénink. U přepínače
+  je vidět „auto · Časovka / Neplánovaný závod / Závod s kamarády / Trénink“. Ruční přepnutí
+  platí do další jízdy v GT7 („ručně“). Vypnout: Nastavení → Režim.
+- **Trénink jede po trati, kterou pozná.** Kolo na jiné uložené trati přepne trénink na ni
+  (Interlagos pod „Dragon Trail“ se už nestane); kolo na trati, kterou nezná, se zeptá, kde
+  jedeš. Na neznámou trať se ptá i v závodě a ve výzvě, aby ji znal kouč.
+- Výzva se stejným počtem kol jako vybraný závod, ale v jiný čas, je neplánovaný závod.
+
 - **Po čtvrtku 17. 12.**
   - Závod bez spotřeby (shuffle) se zapisuje: kola s časy jdou do závodu a do Rekapu. Dřív se
     kolo bez úbytku paliva zahodilo, takže ze shuffle závodů nezůstalo nic.

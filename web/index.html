@@ -789,6 +789,7 @@
   .modechip span { padding: 1px 6px; border-radius: 5px; color: #6E6E78; }
   .modechip span.on { background: #1F6FEB; color: #fff; }
   .modechip.race span.on { background: #E10600; }
+  .modechip .modeauto { align-self: center; padding: 0 6px; font: 600 10px -apple-system, system-ui, sans-serif; letter-spacing: .02em; color: #9A9AA4; text-transform: none; white-space: nowrap; }
   #topnav .modechip { font: 700 12px "Saira Condensed", sans-serif; letter-spacing: .12em; border-radius: 9px; border: 1px solid #2C2C33; background: #141418; color: #fff; }
   #topnav .modechip span { padding: 5px 9px; border-radius: 7px; }
   /* A thin line in the colour of the mode at the top of every page */
@@ -1581,6 +1582,8 @@
     <label><span data-t>Karte spiegeln</span> <input type="checkbox" id="sMirror"></label>
     <label><span data-t>Helligkeit</span> <input type="range" id="sBright" min="0.35" max="1" step="0.05"></label>
     <label><span data-t>Burn-in-Schutz (Pixel-Shift)</span> <input type="checkbox" id="sShift"></label>
+    <h2 class="sect">Režim</h2>
+    <label><span>Automaticky Trénink / Závod <small>(závod v GT7 = Závod, vybraný nebo neplánovaný; jinak Trénink, trať podle mapy)</small></span> <input type="checkbox" id="sAuto"></label>
     <h2 class="sect">Hlasový inženýr</h2>
     <p class="phint" style="margin-top:0">Čte hlášení nahlas – do sluchátek nebo z reproduktoru zařízení. Funguje, dokud je stránka otevřená a obrazovka svítí. Nastavení platí jen pro toto zařízení.</p>
     <label><span>Hlas zapnutý</span> <input type="checkbox" id="sVoice"></label>
@@ -1843,7 +1846,11 @@
     }
   }
   // Both modes on the switch, the active one lit
-  const modeChip = () => `<span class="${appMode === 'practice' ? 'on' : ''}">TRÉNINK</span><span class="${appMode === 'race' ? 'on' : ''}">ZÁVOD</span>`;
+  // What GT7 runs and whether the dashboard switched by itself (automatic mode)
+  let modeInfo = { auto: false, manual: false, kind: '' };
+  const KIND_NAME = { 'závod': 'Závod s kamarády', 'výzva': 'Neplánovaný závod', 'časovka': 'Časovka', 'trénink': 'Trénink' };
+  const modeChip = () => `<span class="${appMode === 'practice' ? 'on' : ''}">TRÉNINK</span><span class="${appMode === 'race' ? 'on' : ''}">ZÁVOD</span>`
+    + (modeInfo.auto ? `<small class="modeauto">${modeInfo.manual ? 'ručně' : 'auto'}${modeInfo.kind ? ' · ' + (KIND_NAME[modeInfo.kind] || modeInfo.kind) : ''}</small>` : '');
   function setMode(m) {
     if (m === appMode) return;
     appMode = m;
@@ -1862,13 +1869,15 @@
     showPage(o[Math.max(0, Math.min(o.length - 1, i + (e.key === 'ArrowRight' ? 1 : -1)))]);
   });
   $('navGear').addEventListener('click', () => openSettings());
+  $('sAuto').addEventListener('change', e => stAction('practice_auto', { value: e.target.checked ? '1' : '0' }));
   document.addEventListener('click', e => { const b = e.target.closest('[data-back]'); if (b) showPage(appMode === 'race' && +b.dataset.back === 3 ? 5 : +b.dataset.back); });
   document.addEventListener('click', e => { const b = e.target.closest('[data-goto]'); if (b) showPage(+b.dataset.goto); });
   // The chip next to the page dots switches the mode
   document.addEventListener('click', async e => {
     if (!e.target.closest('.modechip')) return;
     const next = appMode === 'race' ? 'practice' : 'race';
-    if (!confirm(next === 'race' ? 'Přepnout na ZÁVOD?' : 'Přepnout na TRÉNINK? Kola se budou ukládat do tréninku, ne do závodu.')) return;
+    const back = modeInfo.auto ? '\nAutomatika se vrátí s další jízdou v GT7.' : '';
+    if (!confirm((next === 'race' ? 'Přepnout na ZÁVOD?' : 'Přepnout na TRÉNINK? Kola se budou ukládat do tréninku, ne do závodu.') + back)) return;
     await stAction('practice', { value: next === 'practice' ? '1' : '0' });
     setMode(next);
   });
@@ -2199,6 +2208,17 @@
   }
   function render(d) {
     lastData = d;
+    // The server's mode is the mode (it switches by itself in automatic mode)
+    const ps = d.strategy && d.strategy.practice;
+    if (ps) {
+      const info = { auto: !!ps.auto, manual: !!ps.manual, kind: ps.kind || '' };
+      const changed = info.auto !== modeInfo.auto || info.manual !== modeInfo.manual || info.kind !== modeInfo.kind;
+      modeInfo = info;
+      const m = ps.active ? 'practice' : 'race';
+      if (m !== appMode) setMode(m);
+      else if (changed) updateDots();
+      if ($('sAuto') && document.activeElement !== $('sAuto')) $('sAuto').checked = info.auto;
+    }
     $$('.conn').forEach(el => el.classList.toggle('live', d.live));
     const ct = d.live ? (d.paused ? t('Pause') : t('live')) : t('offline');
     $$('.connText').forEach(el => { if (el.textContent !== ct) el.textContent = ct; });

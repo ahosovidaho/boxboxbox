@@ -14,7 +14,7 @@
 //! | POST | `/api/strategy/race` | set the race (JSON of [`strategy::Race`]) |
 //! | POST | `/api/strategy/preview` | recommended + alternative strategy for race settings |
 //! | POST | `/api/strategy/action` | `{"action": "compound"/"new_tyres"/"same_tyres"/"no_stop"/"wear"/"reset"/"clear"/"forget_wear", …}` |
-//! | POST | `/api/strategy/action` | practice: `"practice"` (value "1"/"0"), `"practice_track"`, `"practice_compound"`, `"practice_new_set"`, `"practice_counting"`, `"practice_mults"`, `"practice_life"`, `"practice_toggle_lap"`, `"practice_relabel"` (value = compound recorded, compound = the right one) |
+//! | POST | `/api/strategy/action` | practice: `"practice"` (value "1"/"0"), `"practice_track"`, `"practice_compound"`, `"practice_new_set"`, `"practice_counting"`, `"practice_mults"`, `"practice_life"`, `"practice_toggle_lap"`, `"practice_relabel"` (value = compound recorded, compound = the right one), `"practice_auto"` (value "1"/"0") |
 //! | GET  | `/api/practice?track=&car=` | practice state, figures per compound, last laps, known tracks |
 //! | GET/POST | `/api/setups?car=` | car setups (GT7 settings sheet) and the active one; POST saves a card |
 //! | GET  | `/api/prep` | preparation checklist for the chosen race |
@@ -281,6 +281,12 @@ async fn strategy_action(State(s): State<AppState>, Json(a): Json<StrategyAction
         }
         ("practice", ..) => {
             st.set_practice(a.value.as_deref() == Some("1"));
+            true
+        }
+        // Automatic mode: GT7 decides practice / race, practice follows the recognised track
+        ("practice_auto", ..) => {
+            st.practice.saved.auto = a.value.as_deref() == Some("1");
+            st.practice.save();
             true
         }
         ("practice_track", ..) => {
