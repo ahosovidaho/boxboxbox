@@ -568,7 +568,10 @@ impl Strategy {
         if self.saved.archived {
             return;
         }
-        let (Some(file), false) = (&self.file, self.saved.fuel_laps.len() < 2 && self.saved.stops.is_empty()) else { return };
+        // One lap is enough for a race of one lap (shuffle series, 17 Dec)
+        let one_lap = self.saved.race.as_ref().and_then(|r| r.laps) == Some(1);
+        let little = self.saved.fuel_laps.len() < if one_lap { 1 } else { 2 } && self.saved.stops.is_empty();
+        let (Some(file), false) = (&self.file, little) else { return };
         let Some(dir) = file.parent().map(|d| d.join("strategy-history")) else { return };
         let name: String = self
             .saved
@@ -623,6 +626,12 @@ impl Strategy {
         if self.practice.saved.active {
             let setup = self.setups.active_id(self.live.car_code);
             self.practice.lap_done(self.live.car_code, &setup, used, refuel, ms, closed);
+            // A lap of a GT7 race on another layout is not practice: not kept (17 Dec: 240 laps of
+            // 30-lap Honda Beat races stored as "another layout" of Seaside)
+            if self.live.total_laps > 0 && self.practice.saved.laps.last().is_some_and(|l| l.wrong_layout) {
+                self.practice.saved.laps.pop();
+                self.practice.save();
+            }
             self.measure_practice_pit();
             return;
         }
@@ -635,9 +644,13 @@ impl Strategy {
             }
             return;
         }
-        if lap < 1 || used <= 0.0 {
+        // Without consumption (shuffle) the laps still go in, for their times and the Rekap
+        // (17 Dec: nothing of the shuffle races was kept)
+        let no_fuel = self.saved.race.as_ref().is_some_and(|r| r.no_fuel);
+        if lap < 1 || (used <= 0.0 && !no_fuel) {
             return;
         }
+        let used = used.max(0.0);
         self.saved.fuel_laps.retain(|l| l.lap != lap);
         let fuel = self.practice.fuel_start;
         self.saved.fuel_laps.push(FuelLap { lap, used, refuel, ms: ms.filter(|m| *m > 0), fuel });
@@ -1955,7 +1968,9 @@ fn calls(p: &Plan, live: &Live) -> Vec<Call> {
     if out_of_fuel && p.stop_add.is_none() {
         calls.push(call("box", "BOX TEĎ – palivo nevystačí na další kolo!".into()));
     } else if let (Some(t), None) = (p.target_lap, p.stop_add) {
-        if free_stop && last_stop_lap.is_some_and(|l| lap < l) {
+        if free_stop && last_stop_lap.is_some_and(|l| l < 1) {
+            // A race of one lap: no stop can be made (said below)
+        } else if free_stop && last_stop_lap.is_some_and(|l| lap < l) {
             let l = last_stop_lap.unwrap_or_default();
             calls.push(call(
                 "info",
@@ -1999,7 +2014,9 @@ fn calls(p: &Plan, live: &Live) -> Vec<Call> {
             calls.push(call("info", format!("1 zastávka stačí při spotřebě {} / kolo (ušetřit {})", fmt2(target), fmt2(f - target))));
         }
     }
-    if p.pit_required && !p.pit_done {
+    if p.pit_required && !p.pit_done && p.total_laps.is_some_and(|t| t <= 1) {
+        calls.push(call("warn", "Povinná zastávka v závodě na 1 kolo nejde – zkontroluj pravidla závodu".into()));
+    } else if p.pit_required && !p.pit_done {
         calls.push(call("warn", "Povinná zastávka ještě neproběhla".into()));
     }
     if let (Some(m), false) = (&p.mandatory, p.mandatory_done) {
@@ -2097,6 +2114,27 @@ mod tests {
         let mut l = live(1, 0.0, 100.0);
         l.total_laps = 12;
         assert_eq!(plan(&barcelona(23), &l, Some(7.16), None).total_laps, Some(12));
+    }
+
+    #[test]
+    fn shuffle_races_are_kept_and_one_lap_owes_no_stop() {
+        let mut s = Strategy::load(None);
+        s.saved.race = Some(Race {
+            name: "Vikiho závod".into(),
+            track: "Nurburgring Nordschleife".into(),
+            laps: Some(1),
+            pit_required: true,
+            no_fuel: true,
+            no_wear: true,
+            ..Default::default()
+        });
+        s.update_live(Live { lap: 1, total_laps: 1, frac: 0.5, fuel: 100.0, capacity: 100.0, car_code: 919, ..Default::default() });
+        let p = s.plan();
+        assert!(!p.calls.iter().any(|c| c.level == "box"), "{:?}", p.calls);
+        assert!(p.calls.iter().any(|c| c.text.contains("na 1 kolo nejde")), "{:?}", p.calls);
+        s.lap_done(1, 0.0, false, Some(602_858));
+        assert_eq!(s.saved.fuel_laps.len(), 1, "a lap without consumption is kept");
+        assert_eq!(s.saved.fuel_laps[0].ms, Some(602_858));
     }
 
     #[test]

@@ -2,6 +2,13 @@
 
 ## BOXBOXBOX 0.8.0-fork1 – rozpracováno
 
+- **Po čtvrtku 17. 12.**
+  - Závod bez spotřeby (shuffle) se zapisuje: kola s časy jdou do závodu a do Rekapu. Dřív se
+    kolo bez úbytku paliva zahodilo, takže ze shuffle závodů nezůstalo nic.
+  - Závod na 1 kolo s povinnou zastávkou nehlásí „BOX“, ale upozorní, že zastávka nejde.
+  - Trénink neukládá kola závodu GT7 na jiné trati (30kolové závody s Hondou Beat se uložily
+    jako 240 kol „jiné varianty“ Seaside).
+
 - **Po Chorvatsku 16. 12.**
   - Opotřebení se naučí i ze závodu na jedné sadě se zastávkou jen na palivo: tankování začíná
     nový úsek (palivo skočí, gumy stárnou dál), a to fit stačí k oddělení paliva a gum.
