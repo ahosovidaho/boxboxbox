@@ -2,6 +2,12 @@
 
 ## BOXBOXBOX 0.8.0-fork1 – rozpracováno
 
+- **Osobní rekordy** (Kouč → Pokrok). Pro každou trať a auto nejlepší kolo ze všech záznamů,
+  nejlepší teoretické kolo (tvé nejlepší zatáčky v jedné session), kdy, v kolika session
+  a kolika kolech; trať, na které jsi teď, nahoře. `GET /api/records`.
+- **„Nový osobní rekord“ hlasem.** Kolo rychlejší než všechna dosavadní čistá kola auta na
+  trati (jakýkoli den, trénink i časovka) to řekne i o kolik.
+
 - **Porovnání aut pro závod** (Strategie v režimu Trénink). Auta s čistými koly na trati
   vybraného závodu a s jeho násobky: nejlepší a typické kolo, konzistence (rozptyl bez chyb,
   počet chyb), spotřeba, nejdelší stint, odhad celého závodu (typické kolo × kola + nejlepší

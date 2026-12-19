@@ -4,6 +4,7 @@
 //! |---|---|---|
 //! | GET | `/api/version` | `{"server", "api"}` – the API version a client (the iOS app) checks; see `docs/API.md` |
 //! | GET | `/api/coach` | coach feed (page 3) |
+//! | GET | `/api/records` | personal records: best and theoretical lap per track and car over all sessions |
 //! | GET | `/api/map` | track map |
 //! | GET | `/api/perf?car=<code>` | measurements of a car (page 4) |
 //! | GET/POST | `/api/settings` | server settings (`config.toml`) |
@@ -112,6 +113,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/strategy/action", axum::routing::post(strategy_action))
         .route("/api/strategy/custom", axum::routing::post(strategy_custom))
         .route("/api/strategy/compare", get(compare_cars))
+        .route("/api/records", get(records))
         .route("/api/practice", get(practice_state))
         .route("/api/setups", get(setups_list).post(setups_save))
         .route("/api/setups/action", axum::routing::post(setups_action))
@@ -126,6 +128,56 @@ struct CustomBody {
     stints: Vec<strategy::CustomStint>,
     /// Follow it in the race (unchanged when missing)
     follow: Option<bool>,
+}
+
+/// (best ms, its session, started, theoretical ms, sessions, laps, car name)
+type RecordRow = (i64, String, String, Option<i64>, usize, usize, String);
+
+/// Personal records: for every track and car the best lap of all recorded sessions, the best
+/// theoretical lap (best corners of a session put together), when, and in how many sessions.
+async fn records(State(s): State<AppState>) -> impl IntoResponse {
+    let body = tokio::task::spawn_blocking(move || {
+        let (track_of, layouts) = track_matcher(&s.strategy);
+        let rec = s.settings.data.recordings.clone();
+        let all = crate::coach::library::index(&rec, &mut comparer(), &track_of, layouts);
+        // (track, car) → (best ms, its session, started, theoretical, sessions, laps)
+        let mut by: std::collections::BTreeMap<(String, i32), RecordRow> = Default::default();
+        for i in all.iter().filter(|i| i.track.is_some() && i.best_ms.is_some()) {
+            let track = i.track.clone().unwrap_or_default();
+            let best = i.best_ms.unwrap_or(i64::MAX);
+            let theo = std::fs::read_to_string(rec.join(&i.session).join("analysis").join("summary.json"))
+                .ok()
+                .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                .filter(|v| v["comparison"]["track"].as_str().is_none_or(|t| t == track))
+                .and_then(|v| v["comparison"]["theoretical_ms"].as_f64())
+                .map(|t| t.round() as i64)
+                .filter(|t| *t > 0 && *t <= best);
+            let e = by.entry((track, i.car_code)).or_insert((i64::MAX, String::new(), String::new(), None, 0, 0, i.car.clone()));
+            if best < e.0 {
+                e.0 = best;
+                e.1 = i.session.clone();
+                e.2 = i.started.clone();
+            }
+            e.3 = match (e.3, theo) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
+            e.4 += 1;
+            e.5 += i.laps;
+        }
+        let list: Vec<serde_json::Value> = by
+            .into_iter()
+            .map(|((track, car), (best, session, started, theo, n, laps, name))| {
+                let name = crate::telemetry::cars::name(car).map(str::to_string).unwrap_or(name);
+                json!({ "track": track, "car": car, "car_name": name, "best_ms": best, "session": session, "date": started,
+                        "theoretical_ms": theo, "sessions": n, "laps": laps })
+            })
+            .collect();
+        json!({ "records": list }).to_string()
+    })
+    .await
+    .unwrap_or_default();
+    json_body(body)
 }
 
 /// The cars driven in practice on the selected race's track, side by side

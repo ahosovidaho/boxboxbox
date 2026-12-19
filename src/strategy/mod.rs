@@ -399,6 +399,8 @@ pub struct PracticeState {
     pub manual: bool,
     /// What is being driven, see [`Strategy::session_kind`]
     pub kind: &'static str,
+    /// The latest personal record of a car on a track: lap end, ms, previous best
+    pub record: Option<(String, i32, i32)>,
     pub track: String,
     pub compound: Option<String>,
     pub set_age: u32,
@@ -643,6 +645,7 @@ impl Strategy {
         if self.practice.saved.active {
             let setup = self.setups.active_id(self.live.car_code);
             self.practice.lap_done(self.live.car_code, &setup, used, refuel, ms, closed);
+            self.practice.check_record();
             // A lap of a GT7 race on another layout is not practice: not kept (17 Dec: 240 laps of
             // 30-lap Honda Beat races stored as "another layout" of Seaside)
             if self.live.total_laps > 0 && self.practice.saved.laps.last().is_some_and(|l| l.wrong_layout) {
@@ -1295,6 +1298,7 @@ impl Strategy {
             auto: p.auto,
             manual: self.manual.is_some(),
             kind: self.session_kind(),
+            record: self.practice.record.clone(),
             track: p.track.clone(),
             compound: p.compound.clone(),
             set_age: p.set_age,
