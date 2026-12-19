@@ -191,6 +191,9 @@ pub struct PracticeSaved {
     pub life: BTreeMap<String, u32>,
     /// When the driver chose the track name ("%Y-%m-%d %H:%M"; empty: before this was kept)
     pub track_set: String,
+    /// The dashboard tells practice from race by itself and practice follows the track it
+    /// recognises by its shape (off: the driver switches and names the track)
+    pub auto: bool,
 }
 
 impl Default for PracticeSaved {
@@ -207,6 +210,7 @@ impl Default for PracticeSaved {
             shapes: vec![],
             life: BTreeMap::new(),
             track_set: String::new(),
+            auto: true,
         }
     }
 }
@@ -550,6 +554,17 @@ impl Practice {
                 self.save();
             }
         }
+        // Automatic: a lap of another stored track switches practice there (13 Dec: an Interlagos
+        // time trial under the old "Dragon Trail"; 17 Dec: races of another track as practice)
+        if self.saved.auto && fits != Some(true) {
+            if let Some(other) = matching.clone() {
+                self.saved.track = other;
+                self.saved.track_set = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
+                self.layout_warning = None;
+                self.save();
+                return;
+            }
+        }
         self.layout_warning = match (fits, matching) {
             (Some(true), _) => None,
             (Some(false), Some(other)) => {
@@ -557,6 +572,13 @@ impl Practice {
             }
             (Some(false), None) if excursion => {
                 Some("Kolo vedlo kus mimo trať (výlet, hodiny) – nepočítá se.".to_string())
+            }
+            (Some(false), None) if self.saved.auto => {
+                self.ask(pts, length_m, None);
+                if let Some(q) = self.question.as_mut() {
+                    q.for_name = true;
+                }
+                Some("Nová trať – vyber v otázce, kde jedeš. Kolo se nepočítá.".to_string())
             }
             (Some(false), None) => Some(format!(
                 "Kolo má jiný tvar než uložená trať „{name}“ – jiná varianta? Pojmenuj ji jinak (např. „{name} – varianta 2“). Kolo se nepočítá."
@@ -1197,6 +1219,42 @@ mod tests {
     }
 
     #[test]
+    fn automatic_practice_follows_the_track_it_recognises() {
+        let circle = |r: f32| -> Vec<(f32, f32)> {
+            (0..1000).map(|i| i as f32 / 1000.0 * std::f32::consts::TAU).map(|a| (r * a.cos(), r * a.sin())).collect()
+        };
+        let square = |a: f32| -> Vec<(f32, f32)> {
+            (0..1000)
+                .map(|i| {
+                    let t = i as f32 / 250.0;
+                    match t as i32 {
+                        0 => (a * t, 0.0),
+                        1 => (a, a * (t - 1.0)),
+                        2 => (a * (3.0 - t), a),
+                        _ => (0.0, a * (4.0 - t)),
+                    }
+                })
+                .collect()
+        };
+        let mut p = practice();
+        p.saved.active = true;
+        p.new_set(Some("RS"));
+        p.set_track("Interlagos");
+        p.shape(&circle(680.0));
+        p.set_track("Seaside");
+        p.shape(&square(1300.0));
+        assert_eq!(p.saved.shapes.len(), 2);
+        // Practice still on Seaside, the lap is on the stored Interlagos: practice goes there
+        p.shape(&circle(680.0));
+        assert_eq!(p.saved.track, "Interlagos");
+        assert!(p.layout_warning.is_none());
+        // A shape like none stored under a stored name: asked for, the answer becomes the track
+        p.shape(&circle(300.0));
+        assert!(p.question.as_ref().is_some_and(|q| q.for_name));
+        assert!(p.layout_warning.as_deref().unwrap().contains("Nová trať"));
+    }
+
+    #[test]
     fn a_new_track_under_a_name_chosen_long_ago_is_asked_for() {
         let circle = |r: f32| -> Vec<(f32, f32)> {
             (0..1000).map(|i| i as f32 / 1000.0 * std::f32::consts::TAU).map(|a| (r * a.cos(), r * a.sin())).collect()
@@ -1283,6 +1341,7 @@ mod tests {
             (0..1000).map(|i| i as f32 / 1000.0 * std::f32::consts::TAU).map(|a| (r * a.cos(), r * a.sin())).collect()
         };
         let mut p = practice();
+        p.saved.auto = false; // the driver names the tracks
         p.new_set(Some("SS"));
         p.shape(&circle(500.0)); // GP layout, stored
         p.lap_done(1, "", 7.0, false, Some(100_000), true);

@@ -393,6 +393,11 @@ pub struct PracticeState {
     pub active: bool,
     /// In practice mode while GT7 runs what looks like the selected race: switch to race mode
     pub race_hint: Option<String>,
+    /// Automatic mode on, and whether the mode was switched by hand for this event
+    pub auto: bool,
+    pub manual: bool,
+    /// What is being driven, see [`Strategy::session_kind`]
+    pub kind: &'static str,
     pub track: String,
     pub compound: Option<String>,
     pub set_age: u32,
@@ -447,6 +452,9 @@ pub struct Strategy {
     /// A race GT7 runs that is not the planned one (another number of laps, another track): its
     /// laps and stops, kept apart (not stored) – see [`Strategy::adhoc_plan`]
     adhoc: Saved,
+    /// The driver switched the mode by hand for this GT7 event (total laps, car): automatic
+    /// switching waits until another event starts
+    manual: Option<(i16, i32)>,
 }
 
 impl Strategy {
@@ -454,7 +462,11 @@ impl Strategy {
     pub fn load(file: Option<PathBuf>) -> Self {
         let saved =
             file.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        let practice = practice::Practice::load(file.as_ref().map(|f| f.with_file_name("practice.json")));
+        let mut practice = practice::Practice::load(file.as_ref().map(|f| f.with_file_name("practice.json")));
+        // Without a data folder (demo, tests, replays) the mode is what the caller sets
+        if file.is_none() {
+            practice.saved.auto = false;
+        }
         let setups = setups::Setups::load(file.as_ref().map(|f| f.with_file_name("setups.json")));
         let handling = handling::Handling::load(file.as_ref().map(|f| f.with_file_name("handling.json")));
         let mut saved: Saved = saved;
@@ -479,6 +491,7 @@ impl Strategy {
             misfits: 0,
             stop_compound: None,
             adhoc: Saved::default(),
+            manual: None,
         };
         if renamed {
             s.save();
@@ -590,6 +603,7 @@ impl Strategy {
 
     pub fn update_live(&mut self, live: Live) {
         self.live = live;
+        self.auto_mode();
     }
 
     #[cfg(test)]
@@ -1091,6 +1105,12 @@ impl Strategy {
         if self.other_race() {
             let pts: Vec<[f32; 2]> = map.iter().step_by(practice::SHAPE_STEP).map(|(x, z)| [*x, *z]).collect();
             let found = practice::track_of(&self.practice.saved.shapes, &pts);
+            // A track never driven: asked for here too, so the coach and the records know it
+            // (17 Dec: 30-lap challenges on a track the dashboard did not know)
+            if found.is_none() && map.len() >= 50 {
+                let length: f32 = map.windows(2).map(|w| ((w[1].0 - w[0].0).powi(2) + (w[1].1 - w[0].1).powi(2)).sqrt()).sum();
+                self.practice.ask(pts.clone(), length, None);
+            }
             let lap = self.live.lap;
             if let (Some(t), Some(r)) = (found, self.adhoc_for(lap).race.as_mut()) {
                 r.track = t;
@@ -1132,7 +1152,55 @@ impl Strategy {
     /// offline race): from its first lap on, not after two laps of another layout.
     fn other_race(&self) -> bool {
         let total = self.live.total_laps;
-        total > 0 && self.saved.race.as_ref().and_then(|r| r.laps).is_some_and(|l| l as i16 != total)
+        total > 0 && self.saved.race.as_ref().and_then(|r| r.laps).is_some_and(|l| l as i16 != total || !self.race_time())
+    }
+
+    /// Now is around the selected race's start (an hour before to three hours after), or it has
+    /// no start time: a race of its laps at another time is a challenge of the same length.
+    fn race_time(&self) -> bool {
+        let date = self.saved.race.as_ref().and_then(|r| r.date.as_deref());
+        date.and_then(|d| chrono::NaiveDateTime::parse_from_str(d, "%Y-%m-%dT%H:%M").ok()).is_none_or(|at| {
+            let now = chrono::Local::now().naive_local();
+            now >= at - chrono::TimeDelta::hours(1) && now <= at + chrono::TimeDelta::hours(3)
+        })
+    }
+
+    /// What is being driven: "závod" (the selected race), "výzva" (another GT7 race), "časovka"
+    /// (no race, nothing burnt) or "trénink".
+    pub fn session_kind(&self) -> &'static str {
+        if self.live.total_laps > 0 {
+            return if self.saved.race.is_some() && !self.other_race() { "závod" } else { "výzva" };
+        }
+        let last = self.practice.saved.laps.last();
+        let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+        let no_fuel = last.is_some_and(|l| l.car == self.live.car_code && l.at.starts_with(&today) && l.fuel <= 0.0 && l.ms > 0);
+        if no_fuel {
+            "časovka"
+        } else {
+            "trénink"
+        }
+    }
+
+    /// Automatic mode: a GT7 race (it has a number of laps) is race mode – the selected race or,
+    /// when it is not that one, an unplanned race; anything else is practice. A switch by hand
+    /// holds until another event starts (17 Dec: shuffle races driven in practice mode, the
+    /// challenges of the morning stored as practice).
+    fn auto_mode(&mut self) {
+        if !self.practice.saved.auto || self.live.car_code <= 0 {
+            return;
+        }
+        let key = (self.live.total_laps, self.live.car_code);
+        match self.manual {
+            Some(k) if k == key => return,
+            Some(_) => self.manual = None,
+            None => {}
+        }
+        let practice = self.live.total_laps <= 0;
+        if practice != self.practice.saved.active {
+            self.practice.saved.active = practice;
+            self.practice.layout_warning = None;
+            self.practice.save();
+        }
     }
 
     /// The unplanned race starts anew: other laps, another car, or the lap count went back.
@@ -1190,6 +1258,8 @@ impl Strategy {
 
     /// Practice mode on/off. Switching on takes the multipliers and the track of the race set.
     pub fn set_practice(&mut self, on: bool) {
+        // By hand: holds for this GT7 event
+        self.manual = (self.live.car_code > 0).then_some((self.live.total_laps, self.live.car_code));
         let p = &mut self.practice.saved;
         if on && !p.active {
             if let Some(r) = &self.saved.race {
@@ -1210,14 +1280,10 @@ impl Strategy {
     fn race_in_practice_mode(&self) -> Option<String> {
         let total = self.live.total_laps;
         let race = self.saved.race.as_ref()?;
-        if !self.practice.saved.active || total <= 0 || race.laps != Some(total as u32) {
+        if !self.practice.saved.active || total <= 0 || race.laps != Some(total as u32) || !self.race_time() {
             return None;
         }
-        let near = race.date.as_deref().and_then(|d| chrono::NaiveDateTime::parse_from_str(d, "%Y-%m-%dT%H:%M").ok()).is_none_or(|at| {
-            let now = chrono::Local::now().naive_local();
-            now >= at - chrono::TimeDelta::hours(1) && now <= at + chrono::TimeDelta::hours(3)
-        });
-        near.then(|| format!("Jedeš závod „{}“ – přepni na ZÁVOD, jinak se nezapíše.", race.name))
+        Some(format!("Jedeš závod „{}“ – přepni na ZÁVOD, jinak se nezapíše.", race.name))
     }
 
     pub fn practice_state(&self) -> PracticeState {
@@ -1225,6 +1291,9 @@ impl Strategy {
         PracticeState {
             active: p.active,
             race_hint: self.race_in_practice_mode(),
+            auto: p.auto,
+            manual: self.manual.is_some(),
+            kind: self.session_kind(),
             track: p.track.clone(),
             compound: p.compound.clone(),
             set_age: p.set_age,
@@ -2133,6 +2202,44 @@ mod tests {
         let mut l = live(1, 0.0, 100.0);
         l.total_laps = 12;
         assert_eq!(plan(&barcelona(23), &l, Some(7.16), None).total_laps, Some(12));
+    }
+
+    #[test]
+    fn the_mode_follows_what_gt7_runs() {
+        let mut s = Strategy::load(None);
+        s.practice.saved.auto = true;
+        let at = (chrono::Local::now() + chrono::TimeDelta::minutes(10)).format("%Y-%m-%dT%H:%M").to_string();
+        s.saved.race = Some(Race { name: "Vikiho závod".into(), laps: Some(1), date: Some(at), ..Default::default() });
+        let live =
+            |total: i16, car: i32| Live { lap: 1, total_laps: total, car_code: car, fuel: 100.0, capacity: 100.0, ..Default::default() };
+        // Free run before the race: practice
+        s.update_live(live(0, 919));
+        assert!(s.practice.saved.active);
+        assert_eq!(s.session_kind(), "trénink");
+        // The race of the selected length around its start: race mode, the selected race
+        s.update_live(live(1, 919));
+        assert!(!s.practice.saved.active);
+        assert_eq!(s.session_kind(), "závod");
+        // A 30-lap challenge: race mode, unplanned race
+        s.update_live(live(30, 137));
+        assert!(!s.practice.saved.active && s.other_race());
+        assert_eq!(s.session_kind(), "výzva");
+        // A switch by hand holds for this event, the next one is automatic again
+        s.set_practice(true);
+        s.update_live(live(30, 137));
+        assert!(s.practice.saved.active && s.practice_state().manual);
+        s.update_live(live(0, 137));
+        assert!(s.practice.saved.active && !s.practice_state().manual);
+        s.update_live(live(1, 3535));
+        assert!(!s.practice.saved.active);
+        // The selected race's length at another time: a challenge
+        s.saved.race.as_mut().unwrap().date = Some("2026-01-01T21:00".into());
+        assert!(s.other_race());
+        assert_eq!(s.session_kind(), "výzva");
+        // Off: nothing switches
+        s.practice.saved.auto = false;
+        s.update_live(live(0, 3535));
+        assert!(!s.practice.saved.active);
     }
 
     #[test]
