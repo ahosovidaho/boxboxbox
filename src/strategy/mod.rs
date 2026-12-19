@@ -391,6 +391,8 @@ pub struct PracticeCompound {
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
 pub struct PracticeState {
     pub active: bool,
+    /// In practice mode while GT7 runs what looks like the selected race: switch to race mode
+    pub race_hint: Option<String>,
     pub track: String,
     pub compound: Option<String>,
     pub set_age: u32,
@@ -1202,10 +1204,27 @@ impl Strategy {
         self.practice.save();
     }
 
+    /// GT7 runs a race with the laps of the selected race, around its start time (from an hour
+    /// before to three after; any time when it has none), while the dashboard is in practice mode:
+    /// the race would not be recorded (17 Dec: the first shuffle races were driven in practice mode).
+    fn race_in_practice_mode(&self) -> Option<String> {
+        let total = self.live.total_laps;
+        let race = self.saved.race.as_ref()?;
+        if !self.practice.saved.active || total <= 0 || race.laps != Some(total as u32) {
+            return None;
+        }
+        let near = race.date.as_deref().and_then(|d| chrono::NaiveDateTime::parse_from_str(d, "%Y-%m-%dT%H:%M").ok()).is_none_or(|at| {
+            let now = chrono::Local::now().naive_local();
+            now >= at - chrono::TimeDelta::hours(1) && now <= at + chrono::TimeDelta::hours(3)
+        });
+        near.then(|| format!("Jedeš závod „{}“ – přepni na ZÁVOD, jinak se nezapíše.", race.name))
+    }
+
     pub fn practice_state(&self) -> PracticeState {
         let p = &self.practice.saved;
         PracticeState {
             active: p.active,
+            race_hint: self.race_in_practice_mode(),
             track: p.track.clone(),
             compound: p.compound.clone(),
             set_age: p.set_age,
@@ -2114,6 +2133,26 @@ mod tests {
         let mut l = live(1, 0.0, 100.0);
         l.total_laps = 12;
         assert_eq!(plan(&barcelona(23), &l, Some(7.16), None).total_laps, Some(12));
+    }
+
+    #[test]
+    fn a_race_in_practice_mode_is_pointed_out() {
+        let mut s = Strategy::load(None);
+        let soon = (chrono::Local::now() + chrono::TimeDelta::minutes(20)).format("%Y-%m-%dT%H:%M").to_string();
+        s.saved.race = Some(Race { name: "Vikiho závod".into(), laps: Some(1), date: Some(soon), ..Default::default() });
+        s.practice.saved.active = true;
+        s.update_live(Live { lap: 1, total_laps: 1, ..Default::default() });
+        assert!(s.practice_state().race_hint.unwrap().contains("přepni na ZÁVOD"));
+        // Another number of laps (a weekly challenge), or race mode already: nothing
+        s.update_live(Live { lap: 1, total_laps: 30, ..Default::default() });
+        assert!(s.practice_state().race_hint.is_none());
+        s.update_live(Live { lap: 1, total_laps: 1, ..Default::default() });
+        s.practice.saved.active = false;
+        assert!(s.practice_state().race_hint.is_none());
+        // The race was last week: nothing
+        s.practice.saved.active = true;
+        s.saved.race.as_mut().unwrap().date = Some("2026-01-01T21:00".into());
+        assert!(s.practice_state().race_hint.is_none());
     }
 
     #[test]
