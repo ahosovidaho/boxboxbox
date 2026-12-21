@@ -2,6 +2,17 @@
 
 ## BOXBOXBOX 0.8.0-fork1 – rozpracováno
 
+- **Oprava automatiky (revize kódu).** Po projetí cílem GT7 přestane posílat počet kol – závod
+  zůstane závodem až do návratu do lobby (dřív stránka skočila do Tréninku). Přehrávání záznamu
+  a menu režim nemění. Závod na čas (bez počtu kol) se kolem startu nepřepne do tréninku.
+  Změna auta začne nový závod. Výběr závodu nastaví i násobky opotřebení a paliva pro trénink.
+  Boxové kolo na jiné známé trati trať přepne.
+- **Oprava: výzva se nezapíše do vybraného závodu bez počtu kol.**
+- **Oprava rekordů a porovnání aut.** Rekord musí překonat i závodní kola; kola z časovky (bez
+  spotřeby) nevstupují do tempa pro závod; neuložené kolo už nemůže smazat to předchozí.
+- **Oprava ručního přepnutí režimu bez zapnuté konzole** a karty před závodem (převezme
+  z kalendáře i „ne“).
+
 - **Osobní rekordy** (Kouč → Pokrok). Pro každou trať a auto nejlepší kolo ze všech záznamů,
   nejlepší teoretické kolo (tvé nejlepší zatáčky v jedné session), kdy, v kolika session
   a kolika kolech; trať, na které jsi teď, nahoře. `GET /api/records`.
