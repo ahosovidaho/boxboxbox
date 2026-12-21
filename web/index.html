@@ -307,6 +307,10 @@
     padding: 24px; z-index: 10;
   }
   .overlay[hidden] { display: none; }
+  #shareSheet { padding: 0; display: flex; flex-direction: column; align-items: stretch; background: #0c0c0f; }
+  #shareSheet[hidden] { display: none; }
+  #shareClose { align-self: flex-end; min-height: 44px; margin: calc(8px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 0; }
+  #shareFrame { flex: 1; width: 100%; border: 0; }
   .sheet { background: #111114; border: 1px solid #26262c; border-radius: 18px; padding: 20px 22px; max-width: 460px; width: 100%; max-height: 100%; overflow: auto; }
   .sheet h1 { font-size: 20px; margin-bottom: 6px; }
   .sheet p { color: var(--dim); font-size: 14px; line-height: 1.4; margin-bottom: 14px; }
@@ -1565,6 +1569,7 @@
     <b>Rekapitulace</b>
     <span id="rcName">–</span>
     <select id="rcPick" title="Který závod"><option value="current">Aktuální závod</option></select>
+    <button type="button" class="stbtn small" id="rcShare" hidden title="Obrázek nebo stránka se závodem pro kamarády">Sdílet</button>
     <button type="button" class="stbtn small" id="rcRemove" hidden title="Přesune záznam do koše v datové složce">Smazat záznam</button>
     <span class="conn"><span class="rec" hidden>● REC</span><i></i><span class="connText">offline</span></span>
     <span class="dots"></span>
@@ -1633,6 +1638,11 @@
   </div>
 </div>
 
+
+<div class="overlay" id="shareSheet" hidden>
+  <button type="button" class="stbtn" id="shareClose">Zavřít</button>
+  <iframe id="shareFrame" title="Souhrn závodu ke sdílení"></iframe>
+</div>
 
 <div class="overlay" id="raceSheet" hidden>
   <div class="sheet">
@@ -4669,6 +4679,7 @@
     const pitLap = l => stops.some(s => s.lap === l || s.lap + 1 === l);
     const laps = (saved.fuel_laps || []).filter(l => l.ms > 0).sort((a, b) => a.lap - b.lap);
     if (!laps.length) {
+      $('rcShare').hidden = true;
       $('rcResult').innerHTML = '<span class="muted">Zatím žádné kolo závodu.</span>';
       $('rcChart').innerHTML = ''; $('rcStints').textContent = '–'; $('rcStrategy').textContent = '–';
       renderRecapCoach(archived);
@@ -4677,14 +4688,19 @@
     const clean = laps.filter(l => l.lap > 1 && !pitLap(l.lap) && !l.refuel);
     const cleanMs = clean.map(l => l.ms);
     const best = Math.min(...laps.map(l => l.ms)), mean = avg(cleanMs);
-    const sd = cleanMs.length > 1 ? Math.sqrt(avg(cleanMs.map(v => (v - mean) ** 2))) / 1000 : null;
+    // The typical lap is the median; 1.5 s and more over it is a mistake (as in the car comparison)
+    const med = cleanMs.length ? [...cleanMs].sort((x, z) => x - z)[Math.floor(cleanMs.length / 2)] : null;
+    const good = cleanMs.filter(v => v <= med + 1500), goodMean = avg(good);
+    const sd = good.length > 2 ? Math.sqrt(avg(good.map(v => (v - goodMean) ** 2))) / 1000 : null;
     const totalMs = laps.reduce((a, l) => a + l.ms, 0);
     const done = laps[laps.length - 1].lap;
     $('rcResult').innerHTML = `<div class="rcbig">${fmt(totalMs)}</div>`
       + `<div class="kvs" style="margin-top:6px"><span>Kola</span><span>${done}${race.laps ? ' / ' + race.laps : ''}</span>`
       + `<span>Nejlepší kolo</span><span>${fmt(best)}</span>`
       + `<span>Průměr čistých kol</span><span>${mean != null ? fmt(Math.round(mean)) : '–'}</span>`
-      + `<span>Vyrovnanost (±)</span><span>${fmtS(sd)}</span>`
+      + `<span>Typické kolo</span><span>${med != null ? fmt(med) : '–'}</span>`
+      + `<span>Vyrovnanost bez chyb (±)</span><span>${fmtS(sd)}</span>`
+      + `<span>Kola s chybou (o 1,5 s a víc)</span><span>${cleanMs.length - good.length}</span>`
       + `<span>Zastávky</span><span>${stops.length}</span></div>`;
     // Lap chart: bars, best purple, faster than average green, slower red, pit laps grey
     const lo = best / 1000 - 1, hi = Math.max(lo + 4, Math.min(Math.max(...laps.map(l => l.ms)) / 1000, (mean || best) / 1000 + 8));
@@ -4692,7 +4708,7 @@
     const y = v => H - 18 - Math.max(0, Math.min(1, (v - lo) / (hi - lo))) * (H - 30);
     let svg = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">`;
     laps.forEach((l, i) => {
-      const v = l.ms / 1000, col = pitLap(l.lap) || l.refuel ? '#55555e' : l.ms === best ? '#b25cff' : mean != null && l.ms <= mean ? '#2fd36b' : '#ff4a3d';
+      const v = l.ms / 1000, col = l.ms === best ? '#b25cff' : pitLap(l.lap) || l.refuel ? '#55555e' : mean != null && l.ms <= mean ? '#2fd36b' : '#ff4a3d';
       svg += `<rect x="${i * bw + bw * 0.15}" y="${y(v)}" width="${bw * 0.7}" height="${H - 18 - y(v)}" fill="${col}" rx="2"><title>Kolo ${l.lap}: ${fmt(l.ms)}</title></rect>`;
       if (n <= 40) svg += `<text x="${i * bw + bw / 2}" y="${H - 4}" fill="#8a8a94" font-size="11" text-anchor="middle">${l.lap}</text>`;
     });
@@ -4715,10 +4731,10 @@
         : comp;
       rows += `<tr><td>${cell}</td><td>${a}–${b}</td><td>${sl.length ? fmt(Math.round(avg(sl.map(l => l.ms)))) : '–'}</td><td>${k == null ? '–' : sgn(k, 2) + ' s'}</td></tr>`;
     }
-    const med = cleanMs.length ? [...cleanMs].sort((x, z) => x - z)[Math.floor(cleanMs.length / 2)] : null;
     const stopRows = stops.map(s => {
-      const inl = laps.find(l => l.lap === s.lap), out = laps.find(l => l.lap === s.lap + 1);
-      const loss = inl && out && med ? (inl.ms + out.ms - 2 * med) / 1000 : null;
+      // In-lap, out-lap, and the lap before when the refuelling reached over the line
+      const own = laps.filter(l => l.lap === s.lap || l.lap === s.lap + 1 || (l.lap === s.lap - 1 && l.refuel));
+      const loss = own.length > 1 && med ? own.reduce((a, l) => a + l.ms - med, 0) / 1000 : null;
       const fuelS = race.refuel_rate > 0 && s.fuel_added > 0.05 ? s.fuel_added / race.refuel_rate : null;
       return `<li>Kolo ${s.lap}: ${s.fuel_added > 0.05 ? '+' + nf(s.fuel_added, 1) + ' paliva' : 'bez tankování'}, ${s.tyres ? 'nové gumy' : s.tyres === false ? 'stejné gumy' : 'gumy ?'}${loss != null ? ` · ztráta ${nf(loss, 1)} s${fuelS != null ? ` (z toho tankování ~${nf(fuelS, 0)} s)` : ''}` : ''}</li>`;
     }).join('');
@@ -4740,6 +4756,7 @@
       + (st.practice_use && st.practice_use.fuel_per_lap != null ? `<span>Spotřeba z tréninku</span><span>${nf(st.practice_use.fuel_per_lap, 2)}</span>` : '')
       + `</div>`;
     $('rcRemove').hidden = !archived;
+    $('rcShare').hidden = laps.length < 2 && race.laps !== 1;
     renderRecapCoach(archived);
   }
   $('rcStints').addEventListener('change', async e => {
@@ -4752,6 +4769,11 @@
     rcListAt = 0;
     loadRecap();
   });
+  $('rcShare').addEventListener('click', () => {
+    $('shareFrame').src = 'api/races/share?id=' + encodeURIComponent(rcRace) + (location.search.includes('app=1') ? '&app=1' : '');
+    $('shareSheet').hidden = false;
+  });
+  $('shareClose').addEventListener('click', () => { $('shareSheet').hidden = true; $('shareFrame').src = 'about:blank'; });
   $('rcRemove').addEventListener('click', async () => {
     if (rcRace === 'current') return;
     const r = rcList.find(x => x.id === rcRace);

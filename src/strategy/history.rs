@@ -37,7 +37,9 @@ pub struct Summary {
 /// Summary of a race, or None when it has too few laps.
 pub fn summary(id: &str, at: &str, car: Option<i32>, s: &Saved) -> Option<Summary> {
     let mut laps: Vec<_> = s.fuel_laps.iter().filter(|l| l.ms.is_some_and(|m| m > 0)).collect();
-    if laps.len() < MIN_LAPS {
+    // (a race of one lap – shuffle series – is whole with it)
+    let one_lap = s.race.as_ref().and_then(|r| r.laps) == Some(1);
+    if laps.len() < if one_lap { 1 } else { MIN_LAPS } {
         return None;
     }
     laps.sort_by_key(|l| l.lap);
@@ -63,6 +65,38 @@ pub fn summary(id: &str, at: &str, car: Option<i32>, s: &Saved) -> Option<Summar
         stops: s.stops.len(),
         compounds,
     })
+}
+
+/// What the page for friends shows of a race – only that, no settings or calibration.
+pub fn share(r: &Summary, s: &Saved, driver: &str, edit: bool) -> serde_json::Value {
+    let mut laps: Vec<_> = s.fuel_laps.iter().filter(|l| l.ms.is_some_and(|m| m > 0)).collect();
+    laps.sort_by_key(|l| l.lap);
+    let date = r.at.get(..10).and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok());
+    serde_json::json!({
+        "id": r.id,
+        "edit": edit,
+        "name": r.name,
+        "track": r.track,
+        "date": date.map(|d| d.format("%-d. %-m. %Y").to_string()),
+        "car": r.car_name,
+        "driver": driver.trim().chars().take(24).collect::<String>(),
+        "race_laps": r.race_laps,
+        "compounds": stint_compounds(s),
+        "laps": laps.iter().map(|l| serde_json::json!({ "lap": l.lap, "ms": l.ms, "used": l.used, "refuel": l.refuel })).collect::<Vec<_>>(),
+        "stops": s.stops.iter().map(|p| serde_json::json!({ "lap": p.lap, "fuel": p.fuel_added, "tyres": p.tyres })).collect::<Vec<_>>(),
+    })
+}
+
+/// Compound per stint; the first one from the race settings when it was not recorded.
+fn stint_compounds(s: &Saved) -> Vec<Option<String>> {
+    let mut out: Vec<Option<String>> = s.stints.iter().map(|x| x.compound.clone()).collect();
+    if out.is_empty() {
+        out.push(None);
+    }
+    if out[0].is_none() {
+        out[0] = s.race.as_ref().and_then(|r| r.start_compound.clone());
+    }
+    out
 }
 
 /// "2026-11-23_22-43-34_IMSA___Spa__5_5__auto3531" → ("2026-11-23 22:43", Some(3531))
@@ -201,5 +235,30 @@ mod tests {
         assert_eq!(list(&dir).len(), 1);
         assert!(!remove(&dir, &trash, "../x"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_page_for_friends_has_the_race_only() {
+        let s = Saved {
+            race: Some(super::super::Race {
+                name: "Spa </script>".into(),
+                laps: Some(2),
+                start_compound: Some("RM".into()),
+                ..Default::default()
+            }),
+            fuel_laps: vec![
+                super::super::FuelLap { lap: 2, ms: Some(120_000), ..Default::default() },
+                super::super::FuelLap { lap: 1, ms: Some(125_000), ..Default::default() },
+                super::super::FuelLap { lap: 3, ms: None, ..Default::default() },
+            ],
+            calibration: [("pit|Spa".to_string(), 20.0)].into(),
+            ..Default::default()
+        };
+        let r = summary("x", "2026-11-03 22:43", Some(3531), &s).unwrap();
+        let v = share(&r, &s, "  Viktor  ", false);
+        assert_eq!((v["date"].as_str(), v["driver"].as_str(), v["edit"].as_bool()), (Some("3. 11. 2026"), Some("Viktor"), Some(false)));
+        assert_eq!(v["laps"].as_array().map(|l| (l.len(), l[0]["lap"].as_i64())), Some((2, Some(1))));
+        assert_eq!(v["compounds"][0], "RM");
+        assert!(!v.to_string().contains("calibration"));
     }
 }
