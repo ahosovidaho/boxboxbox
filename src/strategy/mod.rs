@@ -570,13 +570,34 @@ impl Strategy {
     /// The races driven in race mode, newest first: the one in progress or just finished (if it
     /// has laps), then the archived ones.
     pub fn races(&self) -> Vec<history::Summary> {
-        let now = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
-        let car = self.saved.car.or((self.live.car_code > 0).then_some(self.live.car_code));
         // Kept at the finish already: the archived copy stands for it
-        let current = if self.saved.archived { None } else { history::summary("current", &now, car, &self.saved) };
+        let current = if self.saved.archived { None } else { self.current_summary() };
         let mut out: Vec<history::Summary> = current.into_iter().collect();
         out.extend(self.history_dir().map(|d| history::list(&d)).unwrap_or_default());
         out
+    }
+
+    fn current_summary(&self) -> Option<history::Summary> {
+        let now = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
+        let car = self.saved.car.or((self.live.car_code > 0).then_some(self.live.car_code));
+        history::summary("current", &now, car, &self.saved)
+    }
+
+    /// A race for the page to send ("current" also after the finish, dated when it was kept).
+    pub fn race_share(&self, id: &str, driver: &str, edit: bool) -> Option<serde_json::Value> {
+        let races = self.races();
+        let r = match races.iter().find(|r| r.id == id) {
+            Some(r) => r.clone(),
+            None if id == "current" => {
+                let mut r = self.current_summary()?;
+                if let Some(kept) = races.iter().find(|k| k.name == r.name && k.total_ms == r.total_ms) {
+                    r.at = kept.at.clone();
+                }
+                r
+            }
+            None => return None,
+        };
+        Some(history::share(&r, &self.race_saved(id)?, driver, edit))
     }
 
     /// Correct the compounds of an archived race (the race in progress: „Nasazeno“ / „Směs“).

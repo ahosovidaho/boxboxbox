@@ -34,6 +34,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         UIUserInterfaceStyle: Dark
         NSLocalNetworkUsageDescription: BOXBOXBOX se připojuje k serveru BOXBOXBOX ve tvé síti (Mac mini).
+        NSPhotoLibraryAddUsageDescription: Uložení obrázku se souhrnem závodu do Fotek.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
           NSAllowsArbitraryLoads: true

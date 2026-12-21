@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Závod – BOXBOXBOX</title>
+<style>
+  :root { --bg: #0c0c0f; --card: #15151a; --line: #2a2a32; --txt: #f4f4f6; --dim: #9a9aa6; --red: #ff2d20; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--txt); font: 16px/1.45 -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    padding: 16px max(16px, env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+  main { max-width: 720px; margin: 0 auto; }
+  #card svg, #shot img { display: block; width: 100%; height: auto; border-radius: 10px; }
+  #tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 0 0 14px; }
+  #tools button, #tools a { font: inherit; font-weight: 600; color: var(--txt); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 16px; min-height: 44px; text-decoration: none; cursor: pointer; }
+  #tools button.main { background: var(--red); border-color: var(--red); color: #0c0c0f; }
+  #tools :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  #tools input { font: inherit; color: var(--txt); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-height: 44px; flex: 1 1 150px; min-width: 0; }
+  .hint { color: var(--dim); font-size: 14px; margin: 0 0 14px; }
+  h2 { font-size: 18px; margin: 28px 0 8px; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th { text-align: right; color: var(--dim); font-weight: 500; font-size: 14px; }
+  th, td { padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  th:first-child, td:first-child, th:last-child, td:last-child { text-align: left; }
+  td i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; }
+  td.best { color: #c98bff; font-weight: 700; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div id="tools" hidden>
+    <input id="driver" maxlength="24" placeholder="Jméno jezdce" aria-label="Jméno jezdce" autocomplete="off">
+    <button type="button" class="main" id="img">Obrázek</button>
+    <a id="file" href="#">Stránka (soubor)</a>
+  </div>
+  <p class="hint" id="hint" hidden></p>
+  <div id="shot" hidden></div>
+  <div id="card"></div>
+  <h2>Kolo po kole</h2>
+  <div class="scroll"><table id="laps"></table></div>
+</main>
+<script type="application/json" id="data">/*RACE*/</script>
+<script>
+(() => {
+  const D = JSON.parse(document.getElementById('data').textContent);
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const nf = (v, d = 1) => v.toFixed(d).replace('.', ',');
+  const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+  const time = ms => {
+    ms = Math.round(ms);
+    const h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = (ms % 60000) / 1000;
+    return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + s.toFixed(3).padStart(6, '0').replace('.', ',');
+  };
+  const TYRE = { S: 'Sportovní', R: 'Závodní', C: 'Komfortní' }, SOFT = { S: 'měkké', M: 'střední', H: 'tvrdé' };
+  const tyre = c => c === 'W' ? 'Do deště' : c === 'IM' ? 'Přechodné' : TYRE[c?.[0]] && SOFT[c[1]] ? `${TYRE[c[0]]} ${SOFT[c[1]]}` : 'Gumy neznámé';
+  const color = c => c === 'W' ? '#4aa3ff' : c === 'IM' ? '#36c46a' : ({ S: '#ff5a4e', M: '#ffcf33', H: '#e9e9ee' }[c?.[1]] || '#9a9aa6');
+  const plural = (n, one, few, many) => n === 1 ? one : n >= 2 && n <= 4 ? few : many;
+
+  // ---------- The numbers (the same rules as the recap page of the dashboard) ----------
+  const laps = D.laps, stops = D.stops;
+  const isPit = l => l.refuel || stops.some(s => s.lap === l.lap || s.lap + 1 === l.lap);
+  const clean = laps.filter(l => l.lap > 1 && !isPit(l));
+  // The typical lap is the median; 1.5 s and more over it is a mistake (as in the car comparison)
+  const median = a => a.length ? [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)] : null;
+  const med = median(clean.map(l => l.ms));
+  const good = clean.map(l => l.ms).filter(v => v <= med + 1500), slips = clean.length - good.length;
+  const sd = good.length > 2 ? Math.sqrt(avg(good.map(v => (v - avg(good)) ** 2))) / 1000 : null;
+  const best = laps.reduce((a, l) => l.ms < a.ms ? l : a, laps[0]);
+  const last = laps[laps.length - 1].lap;
+  // A lap without a time (the race joined late): a sum would look like the race time
+  const whole = laps.length === last;
+  const total = laps.reduce((a, l) => a + l.ms, 0);
+  const burn = laps.filter(l => l.lap > 1 && !isPit(l) && l.used > 0).map(l => l.used);
+  const bounds = [0, ...stops.filter(s => s.tyres).map(s => s.lap).filter(l => l < last), last];
+  const stints = bounds.slice(1).map((b, i) => {
+    const own = clean.filter(l => l.lap > bounds[i] && l.lap <= b);
+    return { from: bounds[i] + 1, to: b, tyre: D.compounds[i] || null, typical: median(own.map(l => l.ms)) };
+  });
+  const stintOf = lap => stints.find(s => lap >= s.from && lap <= s.to);
+
+  // ---------- The card: one SVG for the page and for the picture ----------
+  const W = 1080, M = 60;
+  const FONT = `'Avenir Next Condensed','Helvetica Neue Condensed','Arial Narrow','Roboto Condensed',-apple-system,'Segoe UI',Roboto,Arial,sans-serif`;
+  const T = (x, y, txt, size, o = {}) => `<text x="${x}" y="${y}" font-size="${size}" fill="${o.fill || '#f4f4f6'}" font-weight="${o.w || 500}"${o.a ? ` text-anchor="${o.a}"` : ''}>${esc(txt)}</text>`;
+  function wrap(txt, max) {
+    const out = [''];
+    for (const w of txt.split(/\s+/)) {
+      const cur = out[out.length - 1];
+      if (cur && (cur + ' ' + w).length > max) out.push(w); else out[out.length - 1] = cur ? cur + ' ' + w : w;
+    }
+    if (out.length > 2) { out.length = 2; out[1] = out[1].slice(0, max - 1) + '…'; }
+    return out;
+  }
+  function chart(y0, H) {
+    const X0 = M + 76, X1 = W - M, top = y0 + 44, bot = y0 + H - 44, low = bot - 46;
+    const limit = (med ?? best.ms) + 8000;
+    const shown = laps.filter(l => !isPit(l) && l.ms <= limit).map(l => l.ms);
+    const lo = best.ms, hi = Math.max(lo + 3000, ...shown) + 500;
+    const x = l => last === 1 ? (X0 + X1) / 2 : X0 + 16 + (l - 1) / (last - 1) * (X1 - X0 - 32);
+    const y = v => low - (Math.min(v, hi) - lo) / (hi - lo) * (low - top);
+    let s = '';
+    const span = (hi - lo) / 1000, step = [1, 2, 5, 10].find(k => span / k <= 6) || 20;
+    for (let v = Math.ceil(lo / 1000 / step) * step; v * 1000 <= hi; v += step) {
+      s += `<line x1="${X0}" x2="${X1}" y1="${y(v * 1000)}" y2="${y(v * 1000)}" stroke="#26262e" stroke-width="2"/>`
+        + T(X0 - 14, y(v * 1000) + 9, `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`, 26, { fill: '#9a9aa6', a: 'end' });
+    }
+    const every = last <= 16 ? 1 : last <= 32 ? 2 : last <= 80 ? 5 : 10;
+    for (let l = 1; l <= last; l++) if (l === 1 || (every === 2 ? l % 2 === 1 : l % every === 0)) s += T(x(l), bot + 38, l, 26, { fill: '#9a9aa6', a: 'middle' });
+    for (const p of stops) {
+      if (p.lap > last) continue;
+      s += `<line x1="${x(p.lap)}" x2="${x(p.lap)}" y1="${top - 6}" y2="${bot}" stroke="#6b6b78" stroke-width="2" stroke-dasharray="4 8"/>`
+        + T(x(p.lap), top - 16, 'BOX', 26, { fill: '#c9c9d2', w: 700, a: x(p.lap) > X1 - 40 ? 'end' : 'middle' });
+    }
+    if (med != null) s += `<line x1="${X0}" x2="${X1}" y1="${y(med)}" y2="${y(med)}" stroke="#d9d9de" stroke-width="2" stroke-dasharray="12 10" opacity=".55"/>`;
+    // The line joins only laps in a row without a stop between them
+    laps.forEach((l, i) => {
+      const n = laps[i + 1];
+      if (n && n.lap === l.lap + 1 && !isPit(l) && !isPit(n)) s += `<line x1="${x(l.lap)}" y1="${y(l.ms)}" x2="${x(n.lap)}" y2="${y(n.ms)}" stroke="${color(stintOf(l.lap)?.tyre)}" stroke-width="4" stroke-linecap="round" opacity=".6"/>`;
+    });
+    const r = last > 60 ? 5 : last > 35 ? 7 : 9;
+    for (const l of laps) {
+      const cx = x(l.lap), over = l.ms > hi, c = l === best ? '#b25cff' : color(stintOf(l.lap)?.tyre);
+      const tip = `<title>Kolo ${l.lap}: ${time(l.ms)}${isPit(l) ? ' (zastávka)' : ''}</title>`;
+      if (over) s += `<path d="M${cx} ${top - 2}l${r + 2} ${r * 1.8}h${-2 * r - 4}z" fill="#6b6b78">${tip}</path>`;
+      else s += `<circle cx="${cx}" cy="${y(l.ms)}" r="${l === best ? r + 5 : r}" fill="${isPit(l) && l !== best ? '#6b6b78' : c}" stroke="#0c0c0f" stroke-width="3">${tip}</circle>`;
+    }
+    const bx = x(best.lap);
+    s += T(Math.min(Math.max(bx, X0 + 80), X1 - 80), y(best.ms) + 40, time(best.ms), 28, { fill: '#c98bff', w: 700, a: 'middle' });
+    return s;
+  }
+  function card() {
+    const name = wrap((D.name || 'Závod').toUpperCase(), 24);
+    let y = 0, s = '';
+    s += `<path d="M0 0H430L396 14H0Z" fill="#ff2d20"/><path d="M448 0H520L486 14H414Z" fill="#ff2d20" opacity=".45"/>`;
+    y = 104;
+    for (const l of name) { s += T(M, y, l, 60, { w: 800 }); y += 64; }
+    y -= 14;
+    s += T(M, y, [D.track, D.date].filter(Boolean).join(' · '), 32, { fill: '#c9c9d2' }); y += 42;
+    const who = [D.driver, D.car].filter(Boolean).join(' · ');
+    if (who) { s += T(M, y, who, 32, { fill: '#c9c9d2' }); y += 42; }
+    // The race time, and three numbers next to each other under it
+    y += 90;
+    const finished = D.race_laps ? last >= D.race_laps : null;
+    const main = whole && finished !== false;
+    s += T(M, y, main ? time(total) : time(best.ms), 104, { w: 800 });
+    s += T(W - M, y - 40, `${last}${D.race_laps ? ' / ' + D.race_laps : ''}`, 56, { w: 800, a: 'end' }) + T(W - M, y, plural(D.race_laps || last, 'kolo', 'kola', 'kol'), 28, { fill: '#9a9aa6', a: 'end' });
+    y += 40;
+    s += T(M, y, main ? 'součet časů kol' : finished === false ? 'nejlepší kolo, závod nedokončen' : 'nejlepší kolo', 28, { fill: '#9a9aa6' });
+    y += 76;
+    const kv = [
+      ...(main ? [[time(best.ms), `nejlepší kolo (${best.lap}.)`]] : []),
+      [med != null ? time(med) : '–', 'typické kolo'],
+      [sd != null ? `± ${nf(sd, 2)} s` : '–', slips ? `rozptyl bez ${slips} ${slips === 1 ? 'chyby' : 'chyb'}` : 'vyrovnanost'],
+      ...(main || !burn.length ? [] : [[nf(avg(burn), 2), 'spotřeba na kolo']]),
+    ];
+    kv.forEach(([v, k], i) => { const x = M + i * (W - 2 * M) / 3; s += T(x, y, v, 48, { w: 700, fill: main && i === 0 ? '#c98bff' : '#f4f4f6' }) + T(x, y + 38, k, 28, { fill: '#9a9aa6' }); });
+    y += 74;
+    s += chart(y, 440); y += 440 + 8;
+    // Stints: a bar as long as its laps, the names under it
+    const bw = W - 2 * M; let bx = M;
+    for (const t of stints) {
+      const w = bw * (t.to - t.from + 1) / last;
+      s += `<rect x="${bx}" y="${y}" width="${Math.max(4, w - 6)}" height="14" fill="${color(t.tyre)}"/>`;
+      bx += w;
+    }
+    y += 58;
+    for (const t of stints.slice(0, 6)) {
+      const n = t.to - t.from + 1;
+      s += `<circle cx="${M + 12}" cy="${y - 10}" r="12" fill="${color(t.tyre)}"/>` + T(M + 38, y, tyre(t.tyre), 32, { w: 600 })
+        + T(W / 2 + 40, y, `${n} ${plural(n, 'kolo', 'kola', 'kol')}`, 32, { fill: '#c9c9d2' })
+        + (t.typical ? T(W - M, y, `typicky ${time(t.typical)}`, 32, { a: 'end' }) : '');
+      y += 46;
+    }
+    if (stints.length > 6) { s += T(M + 38, y, `a další ${stints.length - 6}`, 28, { fill: '#9a9aa6' }); y += 46; }
+    y += 8;
+    const lines = stops.slice(0, 4).map(p => {
+      // In-lap, out-lap, and the lap before when the refuelling reached over the line
+      const own = laps.filter(l => l.lap === p.lap || l.lap === p.lap + 1 || (l.lap === p.lap - 1 && l.refuel));
+      const loss = own.length > 1 && med ? own.reduce((a, l) => a + l.ms - med, 0) / 1000 : null;
+      return `Box v ${p.lap}. kole: ${[p.fuel > 0.05 ? `+${nf(p.fuel, 0)} paliva` : '', p.tyres ? 'nové gumy' : p.tyres === false ? 'stejné gumy' : '', loss > 0 ? `ztráta ${nf(loss, 1)} s` : ''].filter(Boolean).join(', ') || 'průjezd'}`;
+    });
+    if (!stops.length) lines.push('Bez zastávky');
+    if (main && burn.length) lines.push(`Spotřeba ${nf(avg(burn), 2)} na kolo`);
+    for (const l of lines) { s += T(M, y, l, 30, { fill: '#c9c9d2' }); y += 42; }
+    y += 26;
+    s += `<line x1="${M}" x2="${W - M}" y1="${y - 30}" y2="${y - 30}" stroke="#2a2a32" stroke-width="2"/>`;
+    s += T(M, y + 14, 'BOXBOXBOX', 28, { w: 800, fill: '#ff5a4e' }) + T(W - M, y + 14, 'telemetrie Gran Turismo 7', 26, { fill: '#9a9aa6', a: 'end' });
+    const H = y + 56;
+    return { H, svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="${FONT}"><rect width="${W}" height="${H}" fill="#0c0c0f"/>${s}</svg>` };
+  }
+  function draw() { $('card').innerHTML = card().svg; $('card').hidden = false; $('shot').hidden = true; }
+  $('laps').innerHTML = '<thead><tr><th>Kolo</th><th>Čas</th><th>Na nejlepší</th><th>Palivo</th><th>Gumy</th></tr></thead><tbody>'
+    + laps.map(l => `<tr><td>${l.lap}</td><td${l === best ? ' class="best"' : ''}>${time(l.ms)}</td><td>${l === best ? '–' : '+' + nf((l.ms - best.ms) / 1000, 3)}</td><td>${l.used > 0 ? nf(l.used, 1) : '–'}</td><td><i style="background:${color(stintOf(l.lap)?.tyre)}" title="${esc(tyre(stintOf(l.lap)?.tyre))}"></i>${stops.some(s => s.lap === l.lap) ? ' box' : ''}</td></tr>`).join('') + '</tbody>';
+  document.title = `${D.name || 'Závod'} – BOXBOXBOX`;
+
+  // ---------- Only in the dashboard: name, picture, file. The saved page has no buttons. ----------
+  if (D.edit) {
+    let kept = '';
+    try { kept = localStorage.getItem('gt7dash.driver') || ''; } catch {}
+    D.driver = kept; $('driver').value = kept;
+    const link = () => { $('file').href = `share?id=${encodeURIComponent(D.id)}&file=1&driver=${encodeURIComponent(D.driver)}`; };
+    link(); $('tools').hidden = false;
+    // The app has no downloads: the picture is the way there
+    $('file').hidden = location.search.includes('app=1');
+    $('driver').addEventListener('input', e => {
+      D.driver = e.target.value.trim();
+      try { localStorage.setItem('gt7dash.driver', D.driver); } catch {}
+      link(); draw(); $('hint').hidden = true;
+    });
+    const say = t => { $('hint').textContent = t; $('hint').hidden = false; };
+    $('img').addEventListener('click', async () => {
+      const c = card(), im = new Image();
+      try {
+        await new Promise((ok, no) => { im.onload = ok; im.onerror = no; im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(c.svg); });
+        const cv = document.createElement('canvas'); cv.width = W; cv.height = c.H;
+        cv.getContext('2d').drawImage(im, 0, 0, W, c.H);
+        const blob = await new Promise(ok => cv.toBlob(ok, 'image/png'));
+        const name = (D.name || 'zavod').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase() + '.png';
+        const f = new File([blob], name, { type: 'image/png' });
+        if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f] }); } catch {} return; }
+        const url = cv.toDataURL('image/png');
+        if (matchMedia('(pointer: coarse)').matches) {
+          // A phone without the share sheet (http in the home network): the picture to hold a finger on
+          $('shot').innerHTML = `<img src="${url}" alt="Souhrn závodu">`; $('shot').hidden = false; $('card').hidden = true;
+          say('Podrž prst na obrázku a zvol Sdílet nebo Uložit.');
+        } else {
+          const a = document.createElement('a'); a.href = url; a.download = name; a.click();
+          say(`Uloženo: ${name}`);
+        }
+      } catch { say('Obrázek se nepodařilo vytvořit – pošli stránku jako soubor.'); }
+    });
+  }
+  draw();
+})();
+</script>
+</body>
+</html>

@@ -2,6 +2,11 @@
 
 ## BOXBOXBOX 0.8.0-fork1 – rozpracováno
 
+- **Sdílení závodu** (Rekapitulace → Sdílet). Souhrn na jednu kartu: čas, nejlepší a typické
+  kolo, vyrovnanost, graf časů kol, stinty, zastávky a spotřeba. Buď jako obrázek, nebo jako
+  samostatná stránka v souboru, která funguje i bez serveru. `GET /api/races/share?id=`.
+- **Rekapitulace:** typické kolo (medián), vyrovnanost bez chyb a počet kol s chybou; ztráta
+  zastávky počítá i kolo, ve kterém tankování začalo. Závod na 1 kolo je v seznamu závodů.
 - **Oprava automatiky (revize kódu).** Po projetí cílem GT7 přestane posílat počet kol – závod
   zůstane závodem až do návratu do lobby (dřív stránka skočila do Tréninku). Přehrávání záznamu
   a menu režim nemění. Závod na čas (bez počtu kol) se kolem startu nepřepne do tréninku.

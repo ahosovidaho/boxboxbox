@@ -55,7 +55,7 @@ pub async fn serve(port: u16, state: AppState) -> std::io::Result<()> {
 const SETTINGS_TAG: &str = r#"<script id="server-settings" type="application/json">{"language":"auto","units":"auto"}</script>"#;
 
 /// A dashboard file: with `--web-dir` read from disk on every request (for development).
-fn asset(s: &AppState, name: &str, builtin: &'static str) -> Cow<'static, str> {
+pub(super) fn asset(s: &AppState, name: &str, builtin: &'static str) -> Cow<'static, str> {
     match s.web_dir.as_ref().map(|d| std::fs::read_to_string(d.join(name))) {
         Some(Ok(text)) => Cow::Owned(text),
         _ => Cow::Borrowed(builtin),

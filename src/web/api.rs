@@ -108,6 +108,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/settings", get(settings).post(update_settings))
         .route("/api/strategy", get(strategy_state))
         .route("/api/races", get(races).post(races_action))
+        .route("/api/races/share", get(race_share))
         .route("/api/strategy/race", axum::routing::post(strategy_race))
         .route("/api/strategy/preview", axum::routing::post(strategy_preview))
         .route("/api/strategy/action", axum::routing::post(strategy_action))
@@ -239,6 +240,36 @@ async fn races(State(s): State<AppState>, Query(q): Query<RaceQuery>) -> axum::r
         },
         None => json_body(serde_json::to_string(&st.races()).unwrap_or_default()).into_response(),
     }
+}
+
+#[derive(Deserialize)]
+struct ShareQuery {
+    id: String,
+    #[serde(default)]
+    driver: String,
+    /// "1": the page as a file to send, without the buttons
+    file: Option<String>,
+}
+
+/// A race on one page of its own (nothing loaded from the server), to send to friends.
+async fn race_share(State(s): State<AppState>, Query(q): Query<ShareQuery>) -> axum::response::Response {
+    let file = q.file.is_some();
+    let data = {
+        let st = s.strategy.lock().unwrap_or_else(|e| e.into_inner());
+        st.race_share(&q.id, &q.driver, !file)
+    };
+    let Some(data) = data else { return (StatusCode::NOT_FOUND, "Závod nenalezen (nebo má méně než 2 kola).").into_response() };
+    // Inside <script>: no "<" may end it
+    let page = super::server::asset(&s, "race.html", include_str!("../../web/race.html"));
+    let page = page.replacen("/*RACE*/", &data.to_string().replace('<', "\\u003c"), 1);
+    let mut res = ([(header::CACHE_CONTROL, "no-store")], axum::response::Html(page)).into_response();
+    if file {
+        let name: String = q.id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
+        if let Ok(v) = format!("attachment; filename=\"zavod_{name}.html\"").parse() {
+            res.headers_mut().insert(header::CONTENT_DISPOSITION, v);
+        }
+    }
+    res
 }
 
 async fn strategy_race(State(s): State<AppState>, Json(race): Json<strategy::Race>) -> impl IntoResponse {
