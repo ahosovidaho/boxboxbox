@@ -4,17 +4,25 @@ import WebKit
 
 /// The server's web dashboard inside the app (everything that is not native yet).
 struct DashboardPage: View {
+    @EnvironmentObject private var local: LocalServer
     @AppStorage("server") private var server = "192.168.1.156:8099"
+    @AppStorage("standalone") private var standalone = false
     @AppStorage("demo") private var demo = false
     @Environment(\.scenePhase) private var phase
     @State private var wake = 0
+    /// The server in the app was up once: the page stays over its restarts (it reconnects itself)
+    @State private var started = false
 
     var body: some View {
         ZStack {
             Theme.bg.ignoresSafeArea()
             if demo {
                 hint("Dashboard potřebuje server", "S ukázkovými daty je k dispozici jen obrazovka Závod. Vypni je v Nastavení.")
-            } else if let url = BoxAPI.base(from: server) {
+            } else if standalone, case .failed(let why) = local.state {
+                hint("Server v aplikaci se nespustil", why)
+            } else if standalone, !started {
+                ProgressView().tint(Theme.dim)
+            } else if let url = BoxAPI.base(from: DataSource.address(standalone: standalone, server: server)) {
                 WebPage(url: url, wake: wake)
                     .padding(.bottom, 26) // room for the page dots
             } else {
@@ -22,6 +30,9 @@ struct DashboardPage: View {
             }
         }
         .onChange(of: phase) { _, p in if p == .active { wake += 1 } }
+        .onChange(of: local.state, initial: true) { _, s in
+            if s == .running { started = true; wake += 1 }
+        }
     }
 
     private func hint(_ title: String, _ text: String) -> some View {

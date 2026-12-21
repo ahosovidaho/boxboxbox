@@ -16,6 +16,12 @@ targets:
       - path: App
     dependencies:
       - package: BoxCore
+    preBuildScripts:
+      - name: Rust server
+        script: '"$SRCROOT/build-core.sh"'
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(SRCROOT)/../target/ios/lib/$(PLATFORM_NAME)/libboxboxbox.a
     info:
       path: App/Info.plist
       properties:
@@ -33,8 +39,10 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         UIUserInterfaceStyle: Dark
-        NSLocalNetworkUsageDescription: BOXBOXBOX se připojuje k serveru BOXBOXBOX ve tvé síti (Mac mini).
+        NSLocalNetworkUsageDescription: BOXBOXBOX se připojuje k serveru BOXBOXBOX ve tvé síti na Macu, nebo přímo k PlayStationu 5.
         NSPhotoLibraryAddUsageDescription: Uložení obrázku se souhrnem závodu do Fotek.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
           NSAllowsArbitraryLoads: true
@@ -48,3 +56,10 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         ENABLE_PREVIEWS: YES
         GENERATE_INFOPLIST_FILE: NO
+        SWIFT_OBJC_BRIDGING_HEADER: App/Boxboxbox-Bridging-Header.h
+        # The script writes to target/ios and reads the sources of the server
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        # The server is built for Apple silicon only
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+        LIBRARY_SEARCH_PATHS: ["$(inherited)", "$(SRCROOT)/../target/ios/lib/$(PLATFORM_NAME)"]
+        OTHER_LDFLAGS: ["$(inherited)", "-lboxboxbox", "-liconv", "-framework", "CoreFoundation"]
