@@ -18,7 +18,26 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 use tokio::time;
 
-pub async fn serve(port: u16, state: AppState) -> std::io::Result<()> {
+/// Opens the port of the dashboard; `local`: only for this device.
+pub async fn bind(port: u16, local: bool) -> std::io::Result<tokio::net::TcpListener> {
+    let addr = SocketAddr::from((if local { Ipv4Addr::LOCALHOST } else { Ipv4Addr::UNSPECIFIED }, port));
+    let listener = tokio::net::TcpListener::bind(addr).await.map_err(|e| {
+        std::io::Error::new(
+            e.kind(),
+            tr!(
+                "Port {port} nicht verfügbar ({e}) – anderen Port mit --port oder in der Konfiguration wählen",
+                "Port {port} not available ({e}) – choose another port with --port or in the configuration",
+                "Port {port} není volný ({e}) – zvol jiný port přes --port nebo v konfiguraci"
+            ),
+        )
+    })?;
+    let ip = if local { Some(IpAddr::V4(Ipv4Addr::LOCALHOST)) } else { local_ip() };
+    let ip = ip.map_or_else(|| tr!("<diese-IP>", "<this-IP>", "<tato-IP>"), |ip| ip.to_string());
+    println!("Dashboard: http://{ip}:{port}");
+    Ok(listener)
+}
+
+pub async fn serve(listener: tokio::net::TcpListener, state: AppState) -> std::io::Result<()> {
     let app = Router::new()
         .route("/", get(index))
         .route("/i18n.js", get(i18n_js))
@@ -35,19 +54,6 @@ pub async fn serve(port: u16, state: AppState) -> std::io::Result<()> {
         .merge(api::routes())
         .with_state(state);
 
-    let addr = SocketAddr::from((Ipv4Addr::UNSPECIFIED, port));
-    let listener = tokio::net::TcpListener::bind(addr).await.map_err(|e| {
-        std::io::Error::new(
-            e.kind(),
-            tr!(
-                "Port {port} nicht verfügbar ({e}) – anderen Port mit --port oder in der Konfiguration wählen",
-                "Port {port} not available ({e}) – choose another port with --port or in the configuration",
-                "Port {port} není volný ({e}) – zvol jiný port přes --port nebo v konfiguraci"
-            ),
-        )
-    })?;
-    let ip = local_ip().map_or_else(|| tr!("<diese-IP>", "<this-IP>", "<tato-IP>"), |ip| ip.to_string());
-    println!("Dashboard: http://{ip}:{port}");
     axum::serve(listener, app).await
 }
 

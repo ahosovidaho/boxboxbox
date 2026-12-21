@@ -2,6 +2,10 @@
 
 ## BOXBOXBOX 0.8.0-fork1 – rozpracováno
 
+- **iOS bez Macu.** Aplikace má server v sobě (Nastavení → Počítá → Tento iPhone): příjem
+  telemetrie, strategie, záznam, kouč i celý dashboard. Kód serveru je teď knihovna
+  (`src/lib.rs`, `src/app.rs`, rozhraní pro aplikaci `src/ffi.rs`), program pro Mac a Docker
+  funguje beze změny. PS5 se v iPhonu hledá po adresách sítě, protože broadcast iOS nedovolí.
 - **Sdílení závodu** (Rekapitulace → Sdílet). Souhrn na jednu kartu: čas, nejlepší a typické
   kolo, vyrovnanost, graf časů kol, stinty, zastávky a spotřeba. Buď jako obrázek, nebo jako
   samostatná stránka v souboru, která funguje i bez serveru. `GET /api/races/share?id=`.

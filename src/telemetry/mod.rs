@@ -37,6 +37,15 @@ pub struct Link {
     pub searching: bool,
 }
 
+/// How the packets come in.
+#[derive(Clone, Copy, Default)]
+pub struct Source {
+    /// Through a port forward that rewrites the sender (see [`run`])
+    pub behind_nat: bool,
+    /// Look for the PS5 address by address instead of by broadcast (iOS)
+    pub scan: bool,
+}
+
 /// Receives telemetry until the program ends. `configured` carries the PS5 address from the
 /// settings (`None` = search) and may change at runtime; `state_file` remembers the address found.
 ///
@@ -45,7 +54,7 @@ pub struct Link {
 /// is shown as the source instead.
 pub async fn run(
     sock: UdpSocket,
-    behind_nat: bool,
+    Source { behind_nat, scan }: Source,
     mut configured: watch::Receiver<Option<Ipv4Addr>>,
     state_file: PathBuf,
     mut tracker: Tracker,
@@ -53,7 +62,7 @@ pub async fn run(
 ) {
     let mut fixed = *configured.borrow_and_update();
     let mut state = State::load(&state_file);
-    let mut search = discovery::Search::default();
+    let mut search = discovery::Search::new(scan);
     let mut heartbeat = time::interval(Duration::from_secs(1));
     let mut buf = [0u8; 1024];
     let mut last_packet: Option<Instant> = None;
@@ -92,6 +101,10 @@ pub async fn run(
                     for ip in &targets {
                         if let Err(e) = sock.send_to(packet::HEARTBEAT, (*ip, SEND_PORT)).await {
                             // Report each new error once instead of every second
+                            // (address by address most of them do not exist)
+                            if scan && targets.len() > 1 {
+                                continue;
+                            }
                             let msg = tr!("Heartbeat an {ip} fehlgeschlagen: {e}", "Heartbeat to {ip} failed: {e}", "Heartbeat na {ip} selhal: {e}");
                             if msg != send_error {
                                 eprintln!("{msg}");
@@ -167,14 +180,18 @@ pub async fn run(
                     let snap = tracker.update(&p).clone();
                     out.publish(&tracker, &snap);
                 }
-                Err(e) => eprintln!("{}", tr!("UDP-Fehler: {e}", "UDP error: {e}", "Chyba UDP: {e}")),
+                // (iOS can take the socket away in the background: then no endless loop of errors)
+                Err(e) => {
+                    eprintln!("{}", tr!("UDP-Fehler: {e}", "UDP error: {e}", "Chyba UDP: {e}"));
+                    time::sleep(Duration::from_millis(200)).await;
+                }
             }
         }
     }
 }
 
 /// Binds the receive port; explains the usual cause when it is taken.
-pub async fn bind() -> std::io::Result<UdpSocket> {
+pub async fn bind(broadcast: bool) -> std::io::Result<UdpSocket> {
     let sock = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, RECV_PORT)).await.map_err(|e| {
         let port = RECV_PORT;
         std::io::Error::new(
@@ -186,6 +203,6 @@ pub async fn bind() -> std::io::Result<UdpSocket> {
             ),
         )
     })?;
-    sock.set_broadcast(true)?;
+    sock.set_broadcast(broadcast)?;
     Ok(sock)
 }

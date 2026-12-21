@@ -96,7 +96,8 @@ impl Coach {
             self.housekeeping();
             match wake.recv_timeout(POLL) {
                 Ok(()) | Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(POLL),
+                // The recorder is gone: the server ends (embedded in the app it can start again)
+                Err(mpsc::RecvTimeoutError::Disconnected) => return,
             }
         }
     }

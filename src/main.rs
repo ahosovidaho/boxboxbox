@@ -1,21 +1,12 @@
-mod coach;
-mod config;
-mod demo;
-mod i18n;
-mod perf;
-mod session;
-mod storage;
-mod strategy;
-mod telemetry;
-mod web;
+//! The command line program. The server itself is in the library ([`boxboxbox::app`]), which the
+//! iOS app embeds.
 
+use boxboxbox::app::{self, Options};
+use boxboxbox::config::{self, Config, DataPaths};
+use boxboxbox::{coach, i18n, perf, tr};
 use clap::{Parser, Subcommand};
-use config::{Config, DataPaths};
-use session::{recorder::Recorder, tracker::Tracker};
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
-use tokio::sync::watch;
 
 #[derive(Parser)]
 #[command(name = "boxboxbox", version, about = "Telemetry dashboard, race strategy and driving coach for Gran Turismo 7")]
@@ -171,77 +162,23 @@ fn print_config(file: &Path, cfg: &Config, data: &DataPaths) {
 
 #[tokio::main]
 async fn run_server(args: &Args, cfg: Config, config_file: &Path, data: DataPaths, demo: bool) {
-    if let Err(e) = server(args, cfg, config_file, data, demo).await {
+    let opts = Options {
+        ps5: args.ps5,
+        port: args.port,
+        hz: args.hz,
+        behind_nat: args.behind_nat,
+        record: !args.no_record,
+        coach: !args.no_coach,
+        web_dir: args.web_dir.clone(),
+        demo,
+        embedded: false,
+    };
+    let res = match app::prepare(opts, cfg, config_file, data).await {
+        Ok(server) => server.run().await,
+        Err(e) => Err(e),
+    };
+    if let Err(e) = res {
         eprintln!("{e}");
         std::process::exit(1);
     }
-}
-
-async fn server(args: &Args, cfg: Config, config_file: &Path, data: DataPaths, demo: bool) -> std::io::Result<()> {
-    if !config_file.exists() {
-        match cfg.save(config_file) {
-            Ok(()) => {
-                let f = config_file.display();
-                println!("{}", tr!("Konfiguration angelegt: {f}", "Configuration created: {f}", "Konfigurace vytvořena: {f}"));
-            }
-            Err(e) => {
-                let f = config_file.display();
-                eprintln!(
-                    "{}",
-                    tr!(
-                        "Konfiguration nicht angelegt ({f}): {e}",
-                        "Configuration not created ({f}): {e}",
-                        "Konfigurace nevytvořena ({f}): {e}"
-                    )
-                );
-            }
-        }
-    } else {
-        let f = config_file.display();
-        println!("{}", tr!("Konfiguration: {f}", "Configuration: {f}", "Konfigurace: {f}"));
-    }
-    let d = data.root.display();
-    println!("{}", tr!("Daten: {d}", "Data: {d}", "Data: {d}"));
-
-    let port = args.port.unwrap_or(cfg.http_port);
-    let (ps5_tx, ps5_rx) = watch::channel(args.ps5.or(cfg.ps5()));
-    let (publisher, feeds) = web::Publisher::new();
-    let recording = !args.no_record && !demo;
-    // The coach runs in its own thread; the recorder wakes it when a lap or session ends.
-    let wake = (recording && !args.no_coach).then(|| {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let c = coach::worker::Coach::new(data.recordings.clone(), data.coach_feed.clone());
-        std::thread::spawn(move || c.run(rx));
-        tx
-    });
-    let recorder = recording.then(|| Recorder::start(data.recordings.clone(), wake));
-    let perf_store = perf::Store::new(data.perf.clone());
-    // Demo data is measured live but not stored
-    let mut tracker = Tracker::new(recorder, (!demo).then(|| perf_store.clone()));
-    // Demo: strategy works but nothing is stored
-    let strategy = strategy::Strategy::load((!demo).then(|| data.root.join("strategy.json"))).shared();
-    tracker.set_strategy(strategy.clone());
-    let replay = session::replay::shared(coach::reference::root(&data.root));
-    if !demo {
-        tracker.set_replay(replay.clone());
-    }
-
-    if demo {
-        println!("{}", tr!("Demo-Modus: simulierte Telemetrie", "Demo mode: simulated telemetry", "Demo režim: simulovaná telemetrie"));
-        tokio::spawn(demo::run(tracker, publisher));
-    } else {
-        let sock = telemetry::bind().await?;
-        tokio::spawn(telemetry::run(sock, args.behind_nat, ps5_rx, data.state.clone(), tracker, publisher));
-    }
-
-    let state = web::api::AppState {
-        feeds,
-        hz: args.hz.clamp(1, 60),
-        web_dir: args.web_dir.clone(),
-        perf: perf_store,
-        strategy,
-        replay,
-        settings: Arc::new(web::api::Settings { config: Mutex::new(cfg), config_file: config_file.to_path_buf(), data, ps5: ps5_tx, port }),
-    };
-    web::server::serve(port, state).await
 }
