@@ -1868,7 +1868,7 @@
   }
   // Both modes on the switch, the active one lit
   // What GT7 runs and whether the dashboard switched by itself (automatic mode)
-  let modeInfo = { auto: false, manual: false, kind: '' };
+  let modeInfo = { auto: false, manual: false, kind: '' }, modeKnown = false, modeByHand = 0;
   const KIND_NAME = { 'závod': 'Závod s kamarády', 'výzva': 'Neplánovaný závod', 'časovka': 'Časovka', 'trénink': 'Trénink' };
   const modeChip = () => `<span class="${appMode === 'practice' ? 'on' : ''}">TRÉNINK</span><span class="${appMode === 'race' ? 'on' : ''}">ZÁVOD</span>`
     + (modeInfo.auto ? `<small class="modeauto">${modeInfo.manual ? 'ručně' : 'auto'}${modeInfo.kind ? ' · ' + (KIND_NAME[modeInfo.kind] || modeInfo.kind) : ''}</small>` : '');
@@ -1890,7 +1890,7 @@
     showPage(o[Math.max(0, Math.min(o.length - 1, i + (e.key === 'ArrowRight' ? 1 : -1)))]);
   });
   $('navGear').addEventListener('click', () => openSettings());
-  $('sAuto').addEventListener('change', e => stAction('practice_auto', { value: e.target.checked ? '1' : '0' }));
+  $('sAuto').addEventListener('change', e => { modeByHand = Date.now(); stAction('practice_auto', { value: e.target.checked ? '1' : '0' }); });
   document.addEventListener('click', e => { const b = e.target.closest('[data-back]'); if (b) showPage(appMode === 'race' && +b.dataset.back === 3 ? 5 : +b.dataset.back); });
   document.addEventListener('click', e => { const b = e.target.closest('[data-goto]'); if (b) showPage(+b.dataset.goto); });
   // The chip next to the page dots switches the mode
@@ -1899,6 +1899,7 @@
     const next = appMode === 'race' ? 'practice' : 'race';
     const back = modeInfo.auto ? '\nAutomatika se vrátí s další jízdou v GT7.' : '';
     if (!confirm((next === 'race' ? 'Přepnout na ZÁVOD?' : 'Přepnout na TRÉNINK? Kola se budou ukládat do tréninku, ne do závodu.') + back)) return;
+    modeByHand = Date.now();
     await stAction('practice', { value: next === 'practice' ? '1' : '0' });
     setMode(next);
   });
@@ -2232,7 +2233,8 @@
     lastData = d;
     // The server's mode is the mode (it switches by itself in automatic mode)
     const ps = d.strategy && d.strategy.practice;
-    if (ps) {
+    if (ps && (d.live || !modeKnown || Date.now() - modeByHand > 5000)) { // (offline the server's state comes late after a switch by hand)
+      modeKnown = true;
       const info = { auto: !!ps.auto, manual: !!ps.manual, kind: ps.kind || '' };
       const changed = info.auto !== modeInfo.auto || info.manual !== modeInfo.manual || info.kind !== modeInfo.kind;
       modeInfo = info;
@@ -5882,12 +5884,13 @@
     if (!same) {
       items.push({ cls: 'pbad', text: sel && sel.name ? `Ve Strategii je vybraný jiný závod („${esc(sel.name)}“).` : 'Ve Strategii není vybraný závod.' });
       preApply = r;
-    } else if ((sel.laps ?? null) !== (r.laps ?? null) || !!sel.no_fuel !== !!r.no_fuel || !!sel.no_wear !== !!r.no_wear || !!sel.pit_required !== !!r.pit_required || (sel.mandatory || null) !== (r.mandatory || null)) {
+    } else if ((r.laps != null && sel.laps !== r.laps) || !!sel.no_fuel !== !!r.no_fuel || !!sel.no_wear !== !!r.no_wear || !!sel.pit_required !== !!r.pit_required || (sel.mandatory || null) !== (r.mandatory || null)) {
       items.push({ cls: 'pbad', text: 'Vybraný závod se liší od kalendáře (kola, palivo, opotřebení, zastávka nebo směs).' });
       preApply = r;
     }
     if (r.pit_required && r.laps != null && r.laps <= 1) items.push({ cls: 'pbad', text: 'Povinná zastávka v závodě na 1 kolo nejde – zkontroluj pravidla v kalendáři.' });
-    items.push(modeInfo.auto ? { cls: 'pok', text: 'Režim přepne automaticky na ZÁVOD.' }
+    items.push(r.laps == null ? { cls: appMode === 'race' ? 'pok' : 'pbad', text: appMode === 'race' ? 'Režim ZÁVOD (závod na čas).' : 'Závod na čas GT7 neposílá počet kol – přepni režim na ZÁVOD ručně.' }
+      : modeInfo.auto ? { cls: 'pok', text: 'Režim přepne automaticky na ZÁVOD.' }
       : appMode === 'race' ? { cls: 'pok', text: 'Režim ZÁVOD.' } : { cls: 'pbad', text: 'Režim TRÉNINK a automatika vypnutá – přepni na ZÁVOD, jinak se závod nezapíše.' });
     if (same && !r.shuffle && !sel.car) items.push({ cls: '', text: 'Není vybrané auto pro závod (Strategie) – plán počítá s autem, se kterým odstartuješ.' });
     if (r.mandatory) items.push({ cls: 'pok', text: `Povinná směs ${esc(r.mandatory)} (ve hře ${gameCode(r.mandatory)}).` });
@@ -5914,6 +5917,8 @@
     if (b.dataset.pre === 'apply' && preApply) {
       const keep = stRace && stRace.id === preApply.id ? stRace : {};
       const race = { ...keep, ...Object.fromEntries(Object.entries(preApply).filter(([, v]) => v != null && v !== '')) };
+      // What the calendar decides also when it says "no"
+      race.no_wear = !!preApply.no_wear; race.no_fuel = !!preApply.no_fuel; race.mandatory = preApply.mandatory;
       const saved = await stPost('api/strategy/race', race);
       if (saved) { stRace = saved.race; preRaceCheck(); }
     }

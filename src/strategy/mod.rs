@@ -252,6 +252,8 @@ pub struct Live {
     pub standing: bool,
     /// Fuel at the start of the current lap (for the fuel used in the lap so far)
     pub lap_start_fuel: Option<f32>,
+    /// Not on the track (menu, a replay): says nothing about what is being driven
+    pub off_track: bool,
 }
 
 impl Live {
@@ -530,6 +532,16 @@ impl Strategy {
         if other {
             self.reset_progress();
         }
+        // Practice for the race goes with its multipliers (after a shuffle race ×0/×0 stayed and
+        // the laps for the next race would not have counted)
+        if self.practice.saved.auto {
+            let p = &mut self.practice.saved;
+            let mults = (race.tyre_wear.unwrap_or(p.wear_mult), race.fuel_mult.unwrap_or(p.fuel_mult));
+            if mults != (p.wear_mult, p.fuel_mult) {
+                (p.wear_mult, p.fuel_mult) = mults;
+                self.practice.save();
+            }
+        }
         self.saved.race = Some(race);
         self.track_mismatch = None;
         self.misfits = 0;
@@ -545,6 +557,10 @@ impl Strategy {
         self.saved.fuel_laps.clear();
         self.saved.car = None;
         self.saved.archived = false;
+        // Another start: the track is looked at anew
+        self.track_mismatch = None;
+        self.misfits = 0;
+        self.stop_compound = None;
     }
 
     fn history_dir(&self) -> Option<std::path::PathBuf> {
@@ -599,12 +615,23 @@ impl Strategy {
             .chars()
             .map(|c| if c.is_alphanumeric() { c } else { '_' })
             .collect();
-        let path = dir.join(format!("{}_{}_auto{}.json", chrono::Local::now().format("%Y-%m-%d_%H-%M-%S"), name, self.live.car_code));
+        let path = dir.join(format!(
+            "{}_{}_auto{}.json",
+            chrono::Local::now().format("%Y-%m-%d_%H-%M-%S"),
+            name,
+            self.saved.car.unwrap_or(self.live.car_code)
+        ));
         let _ = std::fs::create_dir_all(&dir);
         let _ = std::fs::write(path, serde_json::to_string_pretty(&self.saved).unwrap_or_default());
     }
 
-    pub fn update_live(&mut self, live: Live) {
+    pub fn update_live(&mut self, mut live: Live) {
+        // Over the finish line GT7 drops the number of laps while the car rolls out (23 laps, then
+        // lap 24 of 0): still the same race until the lap count starts again or the car changes
+        let was = &self.live;
+        if live.total_laps <= 0 && was.total_laps > 0 && live.lap > was.total_laps && live.car_code == was.car_code {
+            live.total_laps = was.total_laps;
+        }
         self.live = live;
         self.auto_mode();
     }
@@ -644,8 +671,10 @@ impl Strategy {
     pub fn lap_finished(&mut self, lap: i16, used: f32, refuel: bool, ms: Option<i32>, closed: bool) {
         if self.practice.saved.active {
             let setup = self.setups.active_id(self.live.car_code);
-            self.practice.lap_done(self.live.car_code, &setup, used, refuel, ms, closed);
-            self.practice.check_record();
+            if !self.practice.lap_done(self.live.car_code, &setup, used, refuel, ms, closed) {
+                return;
+            }
+            self.check_record();
             // A lap of a GT7 race on another layout is not practice: not kept (17 Dec: 240 laps of
             // 30-lap Honda Beat races stored as "another layout" of Seaside)
             if self.live.total_laps > 0 && self.practice.saved.laps.last().is_some_and(|l| l.wrong_layout) {
@@ -1156,7 +1185,39 @@ impl Strategy {
     /// offline race): from its first lap on, not after two laps of another layout.
     fn other_race(&self) -> bool {
         let total = self.live.total_laps;
-        total > 0 && self.saved.race.as_ref().and_then(|r| r.laps).is_some_and(|l| l as i16 != total || !self.race_time())
+        total > 0 && self.saved.race.as_ref().is_some_and(|r| r.laps.is_some_and(|l| l as i16 != total) || !self.race_time())
+    }
+
+    /// The selected race goes by time ("30 min") and its start is near: GT7 sends no number of
+    /// laps, so it looks like a free run – the driver switches the mode.
+    fn timed_race_now(&self) -> bool {
+        self.saved.race.as_ref().is_some_and(|r| r.laps.is_none() && r.date.is_some()) && self.race_time()
+    }
+
+    /// The lap just stored beats every lap of the car on the track, in practice and in the races?
+    fn check_record(&mut self) {
+        let Some((at, ms, prev)) = self.practice.record_candidate() else { return };
+        let Some(last) = self.practice.saved.laps.last() else { return };
+        let raced = self.race_best(last.car, &last.track);
+        let prev = raced.map_or(prev, |r| r.min(prev));
+        if ms < prev {
+            self.practice.record = Some((at, ms, prev));
+        }
+    }
+
+    /// Fastest race lap of the car on the track (`strategy-history/` and the race in progress).
+    fn race_best(&self, car: i32, track: &str) -> Option<i32> {
+        let key = practice::track_key(track);
+        let suffix = format!("_auto{car}.json");
+        let on = |s: &Saved| s.race.as_ref().is_some_and(|r| practice::track_key(&r.track) == key);
+        let best = |s: &Saved| s.fuel_laps.iter().filter(|l| !l.refuel).filter_map(|l| l.ms).min();
+        let kept = self.history_dir().and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten();
+        kept.filter(|e| e.file_name().to_string_lossy().ends_with(&suffix))
+            .filter_map(|e| serde_json::from_str::<Saved>(&std::fs::read_to_string(e.path()).ok()?).ok())
+            .chain((self.saved.car == Some(car)).then(|| self.saved.clone()))
+            .filter(on)
+            .filter_map(|s| best(&s))
+            .min()
     }
 
     /// Now is around the selected race's start (an hour before to three hours after), or it has
@@ -1190,7 +1251,7 @@ impl Strategy {
     /// holds until another event starts (17 Dec: shuffle races driven in practice mode, the
     /// challenges of the morning stored as practice).
     fn auto_mode(&mut self) {
-        if !self.practice.saved.auto || self.live.car_code <= 0 {
+        if !self.practice.saved.auto || self.live.car_code <= 0 || self.live.off_track {
             return;
         }
         let key = (self.live.total_laps, self.live.car_code);
@@ -1200,6 +1261,9 @@ impl Strategy {
             None => {}
         }
         let practice = self.live.total_laps <= 0;
+        if practice && self.timed_race_now() {
+            return;
+        }
         if practice != self.practice.saved.active {
             self.practice.saved.active = practice;
             self.practice.layout_warning = None;
@@ -1534,6 +1598,7 @@ impl Strategy {
     fn briefing_live(&self) -> Live {
         let cap = if self.live.capacity > 0.0 { self.live.capacity } else { 100.0 };
         Live {
+            off_track: false,
             lap: 0,
             total_laps: 0,
             frac: 0.0,
@@ -1567,6 +1632,7 @@ impl Strategy {
         let saved = Saved { race: Some(race.clone()), calibration: self.saved.calibration.clone(), ..Default::default() };
         let cap = if self.live.capacity > 0.0 { self.live.capacity } else { 100.0 };
         let live = Live {
+            off_track: false,
             lap: 0,
             total_laps: 0,
             frac: 0.0,
@@ -2159,7 +2225,7 @@ mod tests {
     }
 
     fn live(lap: i16, frac: f32, fuel: f32) -> Live {
-        Live { lap, total_laps: 0, frac, fuel, capacity: 100.0, car_code: 1, standing: false, lap_start_fuel: None }
+        Live { lap, total_laps: 0, frac, fuel, capacity: 100.0, car_code: 1, standing: false, lap_start_fuel: None, off_track: false }
     }
 
     #[test]
@@ -2245,6 +2311,78 @@ mod tests {
         s.practice.saved.auto = false;
         s.update_live(live(0, 3535));
         assert!(!s.practice.saved.active);
+    }
+
+    #[test]
+    fn the_race_stays_a_race_while_the_car_rolls_out() {
+        let mut s = Strategy::load(None);
+        s.practice.saved.auto = true;
+        s.saved.race = Some(Race { name: "Chorvatsko".into(), laps: Some(23), pit_required: true, ..Default::default() });
+        let live = |lap: i16, total: i16, car: i32| Live {
+            lap,
+            total_laps: total,
+            car_code: car,
+            fuel: 50.0,
+            capacity: 100.0,
+            ..Default::default()
+        };
+        // A challenge of 5 laps, then its lap 6 without a number of laps
+        s.update_live(live(5, 5, 137));
+        s.update_live(live(6, 0, 137));
+        assert!(!s.practice.saved.active && s.other_race(), "not practice, not the selected race");
+        let p = s.plan();
+        assert!(p.adhoc && !p.calls.iter().any(|c| c.level == "box" || c.text.contains("Povinná")), "{:?}", p.calls);
+        // Back in the lobby: practice
+        s.update_live(live(0, 0, 137));
+        assert!(s.practice.saved.active);
+        // A replay or a menu switches nothing
+        s.update_live(Live { off_track: true, ..live(3, 5, 137) });
+        assert!(s.practice.saved.active);
+        // A race by time (no laps in the calendar) near its start: the driver switches
+        s.saved.race = Some(Race {
+            name: "Vytrvalost".into(),
+            laps: None,
+            date: Some(chrono::Local::now().format("%Y-%m-%dT%H:%M").to_string()),
+            ..Default::default()
+        });
+        s.practice.saved.active = false;
+        s.update_live(live(1, 0, 137));
+        assert!(!s.practice.saved.active);
+    }
+
+    #[test]
+    fn practice_takes_the_multipliers_of_the_race_picked() {
+        let mut s = Strategy::load(None);
+        s.practice.saved.auto = true;
+        (s.practice.saved.wear_mult, s.practice.saved.fuel_mult) = (0.0, 0.0); // after a shuffle race
+        s.set_race(Race { id: "a".into(), name: "Spa".into(), tyre_wear: Some(5.0), fuel_mult: Some(3.0), ..Default::default() });
+        assert_eq!((s.practice.saved.wear_mult, s.practice.saved.fuel_mult), (5.0, 3.0));
+    }
+
+    #[test]
+    fn a_record_has_to_beat_the_races_too() {
+        let dir = std::env::temp_dir().join(format!("bbb-record-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut s = Strategy::load(Some(dir.join("strategy.json")));
+        s.practice.saved.auto = false;
+        s.practice.saved.active = false;
+        // The race on Seaside: 1:59.399
+        s.saved.race = Some(Race { name: "Chorvatsko".into(), track: "Seaside".into(), laps: Some(2), ..Default::default() });
+        s.live = Live { lap: 1, total_laps: 2, car_code: 3551, ..Default::default() };
+        s.lap_done(1, 7.5, false, Some(121_000));
+        s.lap_done(2, 7.5, false, Some(119_399));
+        assert!(s.saved.archived);
+        // Practice after it
+        s.practice.saved.active = true;
+        s.practice.saved.track = "Seaside".into();
+        s.practice.new_set(Some("SS"));
+        for ms in [121_000, 120_000] {
+            s.lap_done(1, 7.5, false, Some(ms));
+        }
+        assert!(s.practice.record.is_none(), "faster than practice, not than the race");
+        s.lap_done(1, 7.5, false, Some(119_000));
+        assert_eq!(s.practice.record.as_ref().map(|r| (r.1, r.2)), Some((119_000, 119_399)));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

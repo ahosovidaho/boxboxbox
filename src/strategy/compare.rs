@@ -3,7 +3,7 @@
 //! each (the plan of the race filled from that car's practice). Only laps with the race's
 //! multipliers count where the race has them, so the fuel and the wear are those of the race.
 
-use super::practice::{track_key, PracticeLap};
+use super::practice::{burning_only, track_key, PracticeLap};
 use super::{fill_from_practice, pit_loss_of, plan, planner, planner_input, Live, Race, Saved, Strategy};
 use serde::Serialize;
 
@@ -98,7 +98,8 @@ impl Strategy {
     }
 
     fn car_figures(&self, race: &Race, car: i32, all: &[&PracticeLap]) -> Option<Car> {
-        let mine: Vec<&PracticeLap> = all.iter().copied().filter(|l| l.car == car).collect();
+        let mut mine: Vec<&PracticeLap> = all.iter().copied().filter(|l| l.car == car).collect();
+        burning_only(&mut mine);
         if mine.is_empty() {
             return None;
         }

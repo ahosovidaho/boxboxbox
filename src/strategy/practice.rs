@@ -334,6 +334,15 @@ pub struct Practice {
     pub record: Option<(String, i32, i32)>,
 }
 
+/// Time trial laps (nothing burnt, nothing worn) out when the car also has laps with
+/// consumption: always a full tank and new tyres, they say nothing about a race. A car that never
+/// burns (a kart) keeps its laps.
+pub fn burning_only(laps: &mut Vec<&PracticeLap>) {
+    if laps.iter().any(|l| l.fuel > 0.0) {
+        laps.retain(|l| l.fuel > 0.0);
+    }
+}
+
 impl Practice {
     pub fn load(file: Option<PathBuf>) -> Self {
         let mut saved: PracticeSaved =
@@ -433,7 +442,8 @@ impl Practice {
     }
 
     /// A timed lap ended. `closed`: it ended where it started (not the short first race lap).
-    pub fn lap_done(&mut self, car: i32, setup: &str, used: f32, refuel: bool, ms: Option<i32>, closed: bool) {
+    /// Returns whether the lap was stored.
+    pub fn lap_done(&mut self, car: i32, setup: &str, used: f32, refuel: bool, ms: Option<i32>, closed: bool) -> bool {
         let pit = self.pit_this_lap || refuel;
         // After a stop only a slow start is an out-lap: a stand just before the line (the box at
         // Spa, a spin at the Bus Stop) leaves the next lap a flying one
@@ -447,7 +457,7 @@ impl Practice {
         let fuel_start = self.fuel_start.take();
         self.pit_last_lap = pit;
         self.pit_this_lap = false;
-        let Some(ms) = ms.filter(|m| *m > 0) else { return };
+        let Some(ms) = ms.filter(|m| *m > 0) else { return false };
         // No compound chosen: the one of the last lap with this car on this track; none known
         // – the lap cannot be kept, the dashboard says so (it used to go silently)
         if self.saved.compound.is_none() {
@@ -457,11 +467,11 @@ impl Practice {
         }
         let Some(compound) = self.saved.compound.clone() else {
             self.missed_laps += 1;
-            return;
+            return false;
         };
         self.missed_laps = 0;
         if self.saved.track.is_empty() {
-            return;
+            return false;
         }
         // Another car or track than the last lap, or a break (a new session, another day): new tyres.
         // Without the break rule the first set of 19 Oct counted on from 16 Oct (age 8 instead of 0).
@@ -499,6 +509,7 @@ impl Practice {
         }
         s.set_age += 1;
         self.save();
+        true
     }
 
     /// Shape of the lap that just ended (called before [`Practice::lap_done`]): recognise the
@@ -515,6 +526,14 @@ impl Practice {
         if self.pit_this_lap || self.pit_last_lap {
             let name = self.saved.track.clone();
             let key = track_key(&name);
+            // Automatic: the lap is another stored track all the same (a start from the pit there)
+            if self.saved.auto {
+                let pts: Vec<[f32; 2]> = lap.iter().step_by(SHAPE_STEP).map(|(x, z)| [*x, *z]).collect();
+                if let Some(other) = track_of(&self.saved.shapes, &pts).filter(|t| track_key(t) != key) {
+                    self.set_track(&other);
+                    return;
+                }
+            }
             let stored = self.saved.shapes.iter().find(|s| track_key(&s.track) == key && s.length_m > 0.0).map(|s| s.length_m);
             if let Some(len) = stored.filter(|len| (length_m - len).abs() > len * PIT_LAP_LENGTH_TOL) {
                 self.layout_warning = Some(format!(
@@ -699,11 +718,12 @@ impl Practice {
         n
     }
 
-    /// After a lap: a personal record of the car on the track (any day, clean laps)?
-    pub fn check_record(&mut self) {
-        let Some(last) = self.saved.laps.last() else { return };
+    /// The last lap is the fastest clean practice lap of the car on the track (any day): its end,
+    /// ms and the best before it.
+    pub fn record_candidate(&self) -> Option<(String, i32, i32)> {
+        let last = self.saved.laps.last()?;
         if !(last.clean && last.counted && !last.wrong_layout && last.ms > 0) {
-            return;
+            return None;
         }
         let key = track_key(&last.track);
         let n = self.saved.laps.len();
@@ -712,9 +732,7 @@ impl Practice {
             .filter(|l| l.car == last.car && l.clean && l.counted && !l.wrong_layout && l.ms > 0 && track_key(&l.track) == key)
             .map(|l| l.ms)
             .min();
-        if let Some(prev) = prev.filter(|p| last.ms < *p) {
-            self.record = Some((last.at.clone(), last.ms, prev));
-        }
+        prev.filter(|p| last.ms < *p).map(|prev| (last.at.clone(), last.ms, prev))
     }
 
     /// The driver chose the practice track.
@@ -862,7 +880,7 @@ impl Practice {
     /// Figures for a car on a track at the given multipliers.
     pub fn summary(&self, car: i32, setup: &str, track: &str, wear_mult: f32, fuel_mult: f32, fuel_s: f32) -> Summary {
         let key = track_key(track);
-        let laps: Vec<&PracticeLap> = self
+        let mut laps: Vec<&PracticeLap> = self
             .saved
             .laps
             .iter()
@@ -876,6 +894,7 @@ impl Practice {
                     && l.counted
             })
             .collect();
+        burning_only(&mut laps);
         let mut names: Vec<String> = laps.iter().map(|l| l.compound.clone()).collect();
         names.sort();
         names.dedup();
@@ -1308,16 +1327,14 @@ mod tests {
     fn a_personal_record_is_noticed() {
         let mut p = practice();
         p.new_set(Some("RS"));
-        p.lap_done(1, "", 7.0, false, Some(122_000), true);
-        p.check_record();
-        assert!(p.record.is_none(), "the first lap is no record");
+        assert!(p.lap_done(1, "", 7.0, false, Some(122_000), true));
+        assert!(p.record_candidate().is_none(), "the first lap is no record");
         p.lap_done(1, "", 7.0, false, Some(121_500), true);
-        p.check_record();
-        assert_eq!(p.record.as_ref().map(|r| (r.1, r.2)), Some((121_500, 122_000)));
+        assert_eq!(p.record_candidate().map(|r| (r.1, r.2)), Some((121_500, 122_000)));
         // Another car: its own records
         p.lap_done(2, "", 7.0, false, Some(119_000), true);
-        p.check_record();
-        assert_eq!(p.record.as_ref().map(|r| r.1), Some(121_500));
+        assert!(p.record_candidate().is_none());
+        assert!(!p.lap_done(1, "", 7.0, false, None, true), "no time: nothing stored");
     }
 
     #[test]

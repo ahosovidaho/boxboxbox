@@ -278,6 +278,10 @@ impl Tracker {
                 self.end_session("car_change");
             }
             self.reset(true);
+            // Another car is another race (shuffle series): its laps do not join the last one's
+            if on_track {
+                self.with_strategy(|s| s.reset_progress());
+            }
         } else if p.current_lap < self.lap || (p.current_lap == 0 && self.lap != 0) {
             // Race/time trial restarted: new lap file, map and best lap stay
             self.reset(false);
@@ -574,6 +578,7 @@ impl Tracker {
                 car_code: p.car_code,
                 standing: p.speed_ms < 0.3,
                 lap_start_fuel: self.fuel_at_lap_start,
+                off_track: !on_track,
             };
             let mut st = st.lock().unwrap_or_else(|e| e.into_inner());
             st.update_live(live);
@@ -616,6 +621,13 @@ impl Tracker {
     }
 
     fn tick_at(&mut self, now: Instant) {
+        // Without packets the strategy still changes (race picked, mode switched by hand)
+        if self.last_packet.is_none_or(|t| now.duration_since(t) >= Duration::from_secs(2)) {
+            let plan = self.strategy.as_ref().and_then(|s| s.lock().ok().map(|mut s| s.plan()));
+            if plan.is_some() {
+                self.snap.strategy = plan;
+            }
+        }
         if !self.session_open {
             return;
         }
