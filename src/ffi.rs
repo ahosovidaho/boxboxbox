@@ -3,7 +3,7 @@
 
 use crate::app::{self, Options};
 use crate::config::{Config, DataPaths, Language};
-use crate::i18n;
+use crate::{i18n, storage};
 use std::ffi::{c_char, CStr, CString};
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -17,6 +17,8 @@ struct Running {
 }
 
 static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
+/// A coach still busy with a lap when its server stopped: the next one waits for it
+static LEFT: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 
 /// How long a stop waits for the recording and the coach to finish
 const STOP_WAIT: Duration = Duration::from_secs(3);
@@ -29,6 +31,14 @@ fn start(data_dir: PathBuf, port: u16, tz: Option<String>) -> Result<(), String>
     // The zone files of iOS are not readable for sure: the app says the offset ("LOC-1")
     if let Some(tz) = tz {
         std::env::set_var("TZ", tz);
+    }
+    if let Some(coach) = LEFT.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let _ = coach.join();
+    }
+    // Space in a phone is short: old recordings are cleaned unless the driver decided otherwise
+    let paths = storage::Paths::new(&data_dir);
+    if !data_dir.join("storage.json").exists() {
+        let _ = storage::save_config(&paths, &storage::Config { auto_clean: true, ..storage::load_config(&paths) });
     }
     let config_file = data_dir.join("config.toml");
     let cfg = if config_file.exists() { Config::load(&config_file)? } else { Config { language: Language::Cs, ..Default::default() } };
@@ -67,6 +77,7 @@ fn stop() {
     while r.coach.as_ref().is_some_and(|c| !c.is_finished()) && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(20));
     }
+    *LEFT.lock().unwrap_or_else(|e| e.into_inner()) = r.coach.filter(|c| !c.is_finished());
 }
 
 /// # Safety
@@ -138,6 +149,7 @@ mod tests {
             assert!(RUNNING.lock().unwrap().is_none());
         }
         assert!(dir.join("config.toml").exists());
+        assert!(storage::load_config(&storage::Paths::new(&dir)).auto_clean);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

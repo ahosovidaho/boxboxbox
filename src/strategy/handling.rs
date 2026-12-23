@@ -208,6 +208,16 @@ impl Handling {
         Handling { laps, file }
     }
 
+    /// Laps from another server that are not here.
+    pub fn merge(&mut self, from: Vec<LapStats>) {
+        let id = |l: &LapStats| (l.at.clone(), l.car, l.setup.clone());
+        let have: std::collections::HashSet<_> = self.laps.iter().map(id).collect();
+        self.laps.extend(from.into_iter().filter(|l| !have.contains(&id(l))));
+        self.laps.sort_by(|a, b| a.at.cmp(&b.at));
+        self.laps.drain(..self.laps.len().saturating_sub(MAX_STORED));
+        self.write();
+    }
+
     pub fn add(&mut self, mut lap: LapStats) {
         // Laps with hardly any corners (a lap in the pits, a drag strip) say nothing
         if lap.entry.n + lap.mid.n + lap.exit.n < 200 {

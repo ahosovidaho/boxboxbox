@@ -11,4 +11,5 @@ pub mod session;
 pub mod storage;
 pub mod strategy;
 pub mod telemetry;
+pub mod transfer;
 pub mod web;

@@ -34,3 +34,23 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test
+
+  ios:
+    name: iOS app
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target/ios"
+      - run: swift test
+        working-directory: ios/BoxCore
+      - run: brew install xcodegen
+      - run: xcodegen
+        working-directory: ios
+      - run: >
+          xcodebuild -project ios/Boxboxbox.xcodeproj -scheme Boxboxbox
+          -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -quiet build

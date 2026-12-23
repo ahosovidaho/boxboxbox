@@ -35,6 +35,7 @@ Seznam je v hlavičce `src/web/api.rs` (zdroj pravdy). Nejčastější pro závo
 | GET | `/api/races?id=` | jeden závod celý (`Saved`) |
 | POST | `/api/races` | `{"id","action":"compounds","compounds":[..]}` / `{"id","action":"remove"}` |
 | GET | `/api/practice?track=&car=` | trénink: stav, čísla po směsích, poslední kola |
+| GET/POST | `/api/transfer` | přenos dat mezi servery: GET vrátí gzip se vším naučeným (bez záznamů jízd), POST (`content-type: application/gzip`) doplní, co chybí → `{laps, tracks, setups, races, references, files}` |
 
 Chyby: HTTP 404 (neznámé id), 400 (neznámá akce); jinak 200 s JSON.
 

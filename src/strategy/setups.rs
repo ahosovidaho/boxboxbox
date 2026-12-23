@@ -52,6 +52,26 @@ impl Setups {
         Setups { saved, file }
     }
 
+    /// Setups from another server (`setups.json`) that are not here; returns how many.
+    pub fn merge(&mut self, json: &str) -> usize {
+        let Ok(from) = serde_json::from_str::<Saved>(json) else { return 0 };
+        let before = self.saved.setups.len();
+        for s in from.setups {
+            if !self.saved.setups.iter().any(|o| o.car == s.car && o.id == s.id) {
+                self.saved.setups.push(s);
+            }
+        }
+        for (car, id) in from.active {
+            self.saved.active.entry(car).or_insert(id);
+        }
+        for (car, n) in from.last_id {
+            let own = self.saved.last_id.entry(car).or_insert(0);
+            *own = n.max(*own);
+        }
+        self.save();
+        self.saved.setups.len() - before
+    }
+
     fn save(&self) {
         let Some(file) = &self.file else { return };
         if let Some(dir) = file.parent() {

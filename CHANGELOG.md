@@ -2,6 +2,16 @@
 
 ## BOXBOXBOX 0.8.0-fork1 – rozpracováno
 
+- **iOS 0.2: trénink, zobrazení na šířku, přenos dat.** První stránka se řídí režimem: v tréninku
+  ukazuje směs, stáří sady, poslední kola a čísla po směsích, režim jde přepnout v hlavičce. Na
+  šířku velké zobrazení do držáku. Nastavení ukazuje stav PS5 a dovolí zadat její adresu.
+- **Přenos dat mezi Macem a iPhonem** (`/api/transfer`): doplní, co na druhé straně chybí, se
+  zálohou do `zalohy/`.
+- **iOS opravy:** zpátečka a neutrál, žádné závodní hlášky v tréninku, hudba se po hlášce vrátí na
+  původní hlasitost, stará data se neukazují jako živá, odpověď na otázku „Zastávka?“, směsi do
+  deště a zkratky z české hry, hlas jen jednou, stahování souborů, „Zkusit znovu“, spojení se
+  neobnovuje kvůli Ovládacímu centru, stránka mimo obrazovku nekreslí. Ikona, licence, soukromí.
+- V iPhonu se staré záznamy uklízejí samy (Mac beze změny).
 - **iOS bez Macu.** Aplikace má server v sobě (Nastavení → Počítá → Tento iPhone): příjem
   telemetrie, strategie, záznam, kouč i celý dashboard. Kód serveru je teď knihovna
   (`src/lib.rs`, `src/app.rs`, rozhraní pro aplikaci `src/ffi.rs`), program pro Mac a Docker

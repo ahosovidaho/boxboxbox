@@ -32,6 +32,7 @@
 //! | GET  | `/api/training` | training task (one corner, one change): the active one, finished ones, corners worth a task |
 //! | POST | `/api/training` | `{"action": "start", "n", "metric"}` / `{"action": "cancel"}` / `{"action": "again"}` |
 //! | GET/POST | `/api/tracks` | track catalogue (GT7 layouts), the stored layouts with their catalogue layout, the lap waiting for its track; `{"action": "answer", "course"}` / `{"action": "dismiss"}` / `{"action": "set_course", "track", "course"}` / `{"action": "rename", "track", "to"}` (everything stored under `track` moves to `to`; answer has `message`) |
+//! | GET/POST | `/api/transfer` | everything learnt (laps, races, tracks, setups, references, measurements – no recordings) as one gzip file; POST it (`content-type: application/gzip`) to another server: adds what is missing there |
 //! | GET  | `/api/storage` | what takes how much space: sessions, bin, disk; the recommended clean-up |
 //! | POST | `/api/storage/action` | `{"action": "pack"/"prune"/"remove"/"pin"/"unpin"/"restore"/"empty_trash"/"run_plan"/"config", …}` |
 //! | POST | `/api/setups/action` | `{"action": "activate"/"remove", "car", "id"}` |
@@ -100,6 +101,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/references/export", get(reference_export))
         .route("/api/references/import", axum::routing::post(reference_import).layer(axum::extract::DefaultBodyLimit::max(16 << 20)))
         .route("/api/tracks", get(tracks_state).post(tracks_action))
+        .route("/api/transfer", get(transfer_export).post(transfer_import).layer(axum::extract::DefaultBodyLimit::max(128 << 20)))
         .route("/api/storage", get(storage_state))
         .route("/api/storage/action", axum::routing::post(storage_action))
         .route("/api/prep", get(prep))
@@ -587,6 +589,29 @@ struct NotebookQuery {
 async fn notebook(State(s): State<AppState>, Query(q): Query<NotebookQuery>) -> impl IntoResponse {
     let body = tokio::task::spawn_blocking(move || notebook_json(&s, q.track, q.car).to_string()).await.unwrap_or_default();
     json_body(body)
+}
+
+async fn transfer_export(State(s): State<AppState>) -> axum::response::Response {
+    let root = s.settings.data.root.clone();
+    match tokio::task::spawn_blocking(move || crate::transfer::export(&root)).await {
+        Ok(Ok(bytes)) => ([(header::CONTENT_TYPE, "application/gzip"), (header::CACHE_CONTROL, "no-store")], bytes).into_response(),
+        Ok(Err(e)) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))).into_response(),
+    }
+}
+
+/// Needs the gzip content type: a foreign web page cannot send that without being asked first.
+async fn transfer_import(State(s): State<AppState>, headers: axum::http::HeaderMap, body: axum::body::Bytes) -> axum::response::Response {
+    if headers.get(header::CONTENT_TYPE).is_none_or(|v| v != "application/gzip") {
+        return (StatusCode::UNSUPPORTED_MEDIA_TYPE, Json(json!({ "error": "application/gzip" }))).into_response();
+    }
+    let res = tokio::task::spawn_blocking(move || crate::transfer::import(&s.settings.data.root, &s.strategy, &body))
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()));
+    match res {
+        Ok(r) => Json(r).into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+    }
 }
 
 fn references_root(s: &AppState) -> PathBuf {

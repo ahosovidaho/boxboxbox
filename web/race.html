@@ -204,8 +204,6 @@
     D.driver = kept; $('driver').value = kept;
     const link = () => { $('file').href = `share?id=${encodeURIComponent(D.id)}&file=1&driver=${encodeURIComponent(D.driver)}`; };
     link(); $('tools').hidden = false;
-    // The app has no downloads: the picture is the way there
-    $('file').hidden = location.search.includes('app=1');
     $('driver').addEventListener('input', e => {
       D.driver = e.target.value.trim();
       try { localStorage.setItem('gt7dash.driver', D.driver); } catch {}
