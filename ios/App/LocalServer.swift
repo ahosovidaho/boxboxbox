@@ -53,6 +53,7 @@ final class LocalServer: ObservableObject {
 
     func stop() {
         cancelStop()
+        guard state != .stopped else { return }
         halt {}
     }
 

@@ -37,10 +37,10 @@ open Boxboxbox.xcodeproj
 5. Na iPhonu poprvé: **Nastavení → Obecné → Správa VPN a zařízení** → důvěřovat svému vývojářskému
    profilu. Po spuštění aplikace povol **Místní síť**.
 
-**PASS:** aplikace se otevře, vpravo nahoře zelená tečka, s běžící GT7 se hýbe rychlost a otáčky.
+**PASS:** aplikace se otevře, v hlavičce je „Živě“, s běžící GT7 se hýbe rychlost a otáčky.
 Bez PS5: ozubené kolo → **Ukázková data (závod Spa)** – každé 3 s další okamžik závodu (start,
 box, „Nasazeno?“, cíl).
-**FAIL:** červená tečka → v Nastavení zkontroluj adresu (`192.168.1.156:8099`, stejná jako
+**FAIL:** „Bez serveru“ → v Nastavení zkontroluj adresu (`192.168.1.156:8099`, stejná jako
 dashboard v prohlížeči) a že je povolená Místní síť (Nastavení iPhonu → BOXBOXBOX).
 
 ## Bez Macu (server v aplikaci)
@@ -60,10 +60,26 @@ Po `git pull` znovu `xcodegen` (jen když přibyl soubor) a ▶ Run. Testy balí
 cd ios/BoxCore && swift test
 ```
 
-## Stav
+## Obrazovky
 
-Fáze 1 (tato verze): připojení, obrazovka Závod, potvrzení směsi, hlas a haptika, ukázková data.
-Přejetím doleva se otevře druhá stránka: celý webový dashboard serveru (Strategie, Trénink, Kouč,
-Měření, Rekap…), dokud nebudou nativní. Tečky dole ukazují stránku.
-Další fáze: brífink a vlastní plán (2), Rekap a historie (3), Live Activity / Dynamic Island a
-Apple Watch (4).
+- **Jízda** (první stránka) – podle režimu Závod, nebo Trénink; přepínač je v hlavičce
+  (Automaticky / Trénink / Závod). Na šířku velké zobrazení do držáku u volantu.
+- **Dashboard** (druhá stránka) – celý web serveru: strategie, kouč, rekap, sdílení, nastavení.
+- **Nastavení** – kde se počítá, adresa Macu, stav a adresa PS5, přenos dat, hlas, licence.
+
+Stav v hlavičce: *Živě* / *Připraveno* / *Čekám na GT7* / *Hledám PS5* / *Bez serveru*.
+
+## Přenos dat
+
+Nastavení → Přenos dat (když počítá iPhone). Doplní se, co na druhé straně chybí: tréninky,
+závody, tratě, nastavení aut, referenční kola, měření. Nic se nepřepisuje ani nemaže, soubory před
+sloučením jsou v `zalohy/`. Kolo vymazané jen na jedné straně se přenosem vrátí. Záznamy jízd
+(stovky MB) se nepřenášejí.
+
+## Vývoj
+
+- Logika bez obrazovek je v `BoxCore` a testuje se i na Linuxu: `cd ios/BoxCore && swift test`.
+  Proti běžícímu serveru: `BOX_SERVER=127.0.0.1:8099 swift test` (přepíná režim – jen na zkušebních datech).
+- Licence knihoven v aplikaci: `scripts/licences.py` po změně `Cargo.lock`.
+- Před nahráním na TestFlight: v App Store Connect odpovědět na otázku o šifrování (aplikace jen
+  dešifruje data hry algoritmem Salsa20) – prohlášení je na majiteli účtu.

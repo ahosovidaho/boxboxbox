@@ -7,11 +7,13 @@ struct BoxboxboxApp: App {
     @StateObject private var live = LiveConnection()
     @StateObject private var announcer = Announcer()
     @StateObject private var local = LocalServer()
-    @AppStorage("server") private var server = "192.168.1.156:8099"
+    @AppStorage("server") private var server = ""
     @AppStorage("standalone") private var standalone = false
     @AppStorage("demo") private var demo = false
     @AppStorage("awake") private var awake = true
     @Environment(\.scenePhase) private var phase
+    /// iOS drops the connection only in the background; Control Center or a notification does not
+    @State private var wasInBackground = false
 
     var body: some Scene {
         WindowGroup {
@@ -22,9 +24,14 @@ struct BoxboxboxApp: App {
                 .preferredColorScheme(.dark)
                 .onAppear(perform: start)
                 .onChange(of: phase) { _, p in
-                    // Back in front: connect again (iOS drops the socket in the background)
-                    if p == .active { start() }
-                    if p == .background { local.stopSoon() }
+                    if p == .active, wasInBackground {
+                        wasInBackground = false
+                        start()
+                    }
+                    if p == .background {
+                        wasInBackground = true
+                        local.stopSoon()
+                    }
                     UIApplication.shared.isIdleTimerDisabled = p == .active && awake
                 }
                 .onChange(of: server) { _, _ in start() }

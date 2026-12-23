@@ -5,3 +5,4 @@ BoxCore/.build/
 BoxCore/.swiftpm/
 xcuserdata/
 DerivedData/
+App/Info.plist

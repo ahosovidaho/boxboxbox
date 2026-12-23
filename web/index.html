@@ -4125,6 +4125,8 @@
   }
   function voiceTick(d) {
     if (!cfg.voice || !synth) return;
+    // In the iOS app its own voice says the race calls and the record: not twice
+    const native = document.body.classList.contains('inapp');
     const driving = d.on_track !== false && !d.paused && !d.loading;
     // A straight: full throttle, no brake, for half a second (or not driving at all)
     VO.straight = driving && d.throttle >= 95 && d.brake < 2 ? VO.straight + 1 : 0;
@@ -4141,14 +4143,14 @@
     if (pb) {
       const k = pb[0] + '|' + pb[1];
       if (VO.pbKey == null) VO.pbKey = k;
-      else if (k !== VO.pbKey) { VO.pbKey = k; say(`Nový osobní rekord, o ${nf((pb[2] - pb[1]) / 1000, 2)} sekundy`, 1, 'pb|' + k, 60); }
+      else if (k !== VO.pbKey) { VO.pbKey = k; if (!native) say(`Nový osobní rekord, o ${nf((pb[2] - pb[1]) / 1000, 2)} sekundy`, 1, 'pb|' + k, 60); }
     } else if (VO.pbKey == null) VO.pbKey = '';
     // The selected race is on while the dashboard is in practice mode: it would not be recorded
     const hint = d.strategy && d.strategy.practice && d.strategy.practice.race_hint;
-    if (hint && practice && driving) say(hint, 0, 'racehint|' + d.lap, 600);
+    if (hint && practice && driving && !native) say(hint, 0, 'racehint|' + d.lap, 600);
     // Race: box, fuel and tyre calls (not the instructions about the app)
     const st = d.strategy;
-    if (cfg.voRace && st && !practice && driving) {
+    if (cfg.voRace && st && !practice && driving && !native) {
       for (const c of st.calls || []) {
         if (c.level === 'box') say(c.text, 0, 'box|' + c.text + '|' + d.lap, 3600);
         else if (c.level === 'warn' && !/^Zastávka\?|^Vyber|^Nastav/.test(c.text)) say(c.text, 3, 'warn|' + c.text + '|' + d.lap, 3600);
@@ -6033,12 +6035,18 @@
     }
   };
 
+  // The iOS app says whether this page is on the screen: off it nothing is drawn (battery), only
+  // the voice coach needs the data
+  let appHidden = false;
+  window.boxVisible = v => { appHidden = !v; };
+
   // ---------- WebSocket ----------
   let pending = null, retry = 500;
   function connect() {
     const ws = new WebSocket(`ws://${location.host}/ws`);
     ws.onopen = () => { retry = 500; };
     ws.onmessage = e => {
+      if (appHidden && !cfg.voice) return;
       const first = pending === null;
       pending = e.data;
       if (first) requestAnimationFrame(() => { const p = pending; pending = null; try { render(JSON.parse(p)); } catch (err) { console.error(err); } });

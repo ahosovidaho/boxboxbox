@@ -1,4 +1,15 @@
 import Foundation
+#if canImport(Combine)
+import Combine
+#else
+// Linux (tests of the logic without a Mac): the same names without the effect
+import FoundationNetworking
+public protocol ObservableObject: AnyObject {}
+@propertyWrapper public struct Published<Value> {
+    public var wrappedValue: Value
+    public init(wrappedValue: Value) { self.wrappedValue = wrappedValue }
+}
+#endif
 
 /// The live data of the server (`/ws`): connects, reconnects after a loss, decodes off the main
 /// thread and publishes at most `maxRate` snapshots a second (the server sends up to 30).
@@ -26,13 +37,22 @@ public final class LiveConnection: ObservableObject {
     private var generation = 0
     private var lastPublish = Date.distantPast
     private var demoTask: Task<Void, Never>?
+    private var watchdog: Task<Void, Never>?
+    private var lastMessage = Date.distantPast
+    /// The server writes at least once a second, also without GT7: this long without a word and
+    /// the connection is dead (Wi-Fi lost), even when the socket does not know yet
+    private static let silence: TimeInterval = 6
 
     public init() {}
 
     public func connect(to address: String) {
+        let base = BoxAPI.base(from: address)
+        // Another source: nothing of the old one may stay on the screen
+        if base == nil || base != api?.base || status == .demo { forget() }
         stop()
-        guard let base = BoxAPI.base(from: address) else {
-            status = .failed("Neplatná adresa serveru")
+        guard let base else {
+            api = nil
+            status = .failed("chybí adresa, zadej ji v Nastavení")
             return
         }
         api = BoxAPI(base: base)
@@ -41,7 +61,9 @@ public final class LiveConnection: ObservableObject {
 
     /// Cycles through the sample race (no server needed)
     public func startDemo() {
+        forget()
         stop()
+        api = nil
         status = .demo
         let gen = generation
         demoTask = Task { [weak self] in
@@ -55,8 +77,17 @@ public final class LiveConnection: ObservableObject {
         }
     }
 
+    /// Drops what is on the screen (another source of data)
+    public func forget() {
+        snapshot = nil
+        server = nil
+        outdated = false
+    }
+
     public func stop() {
         generation += 1
+        watchdog?.cancel()
+        watchdog = nil
         task?.cancel(with: .goingAway, reason: nil)
         task = nil
         demoTask?.cancel()
@@ -66,11 +97,13 @@ public final class LiveConnection: ObservableObject {
 
     private func start(_ gen: Int) {
         guard gen == generation, let url = api?.socket else { return }
-        status = .connecting
+        if case .failed = status {} else { status = .connecting } // no flicker while retrying
+        lastMessage = Date()
         let t = session.webSocketTask(with: url)
         task = t
         t.resume()
         receive(t, gen)
+        watch(gen)
         if let api {
             Task { [weak self] in
                 let v = try? await api.serverVersion()
@@ -78,6 +111,34 @@ public final class LiveConnection: ObservableObject {
                 self.server = v
                 self.outdated = (v?.api ?? BoxAPI.version) > BoxAPI.version
             }
+        }
+    }
+
+    private func watch(_ gen: Int) {
+        watchdog?.cancel()
+        watchdog = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard let self, !Task.isCancelled, gen == self.generation else { return }
+                if Date().timeIntervalSince(self.lastMessage) > Self.silence {
+                    self.retry("Server neodpovídá")
+                    return
+                }
+            }
+        }
+    }
+
+    /// Drops the connection and tries again in a moment.
+    private func retry(_ why: String) {
+        generation += 1
+        let gen = generation
+        watchdog?.cancel()
+        task?.cancel(with: .goingAway, reason: nil)
+        task = nil
+        status = .failed(why)
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            self?.start(gen)
         }
     }
 
@@ -94,8 +155,9 @@ public final class LiveConnection: ObservableObject {
                 let snap = data.flatMap { try? JSONDecoder.box.decode(Snapshot.self, from: $0) }
                 Task { @MainActor [weak self] in
                     guard let self, gen == self.generation else { return }
-                    self.status = .connected
+                    if self.status != .connected { self.status = .connected }
                     let now = Date()
+                    self.lastMessage = now
                     if let snap, now.timeIntervalSince(self.lastPublish) >= 1 / self.maxRate {
                         self.lastPublish = now
                         self.snapshot = snap
@@ -105,9 +167,7 @@ public final class LiveConnection: ObservableObject {
             case .failure(let error):
                 Task { @MainActor [weak self] in
                     guard let self, gen == self.generation else { return }
-                    self.status = .failed(error.localizedDescription)
-                    try? await Task.sleep(nanoseconds: 2_000_000_000)
-                    self.start(gen)
+                    self.retry(error.localizedDescription)
                 }
             }
         }

@@ -22,4 +22,9 @@ public enum Fmt {
         let sign = v > 0.0005 ? "+" : v < -0.0005 ? "−" : "±"
         return sign + num(abs(v), 2)
     }
+
+    /// "1 kolo", "3 kola", "7 kol"
+    public static func laps(_ n: Int) -> String {
+        "\(n) " + (n == 1 ? "kolo" : (2...4).contains(n) ? "kola" : "kol")
+    }
 }

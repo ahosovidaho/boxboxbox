@@ -375,6 +375,33 @@ impl Practice {
         p
     }
 
+    /// Laps, layouts and tyre lives from another server; what is here already stays as it is.
+    /// Returns the laps and layouts added.
+    pub fn merge(&mut self, from: PracticeSaved) -> (usize, usize) {
+        let fresh = self.saved.laps.is_empty() && self.saved.track.is_empty();
+        let before = (self.saved.laps.len(), self.saved.shapes.len());
+        for sh in from.shapes {
+            let known = |s: &Shape| track_key(&s.track) == track_key(&sh.track) || (s.course.is_some() && s.course == sh.course);
+            if !self.saved.shapes.iter().any(known) {
+                self.saved.shapes.push(sh);
+            }
+        }
+        let id = |l: &PracticeLap| (l.at.clone(), l.car, l.ms);
+        let have: std::collections::HashSet<_> = self.saved.laps.iter().map(id).collect();
+        self.saved.laps.extend(from.laps.into_iter().filter(|l| !have.contains(&id(l))));
+        self.saved.laps.sort_by(|a, b| a.at.cmp(&b.at));
+        for (k, v) in from.life {
+            self.saved.life.entry(k).or_insert(v);
+        }
+        if fresh {
+            self.saved.track = from.track;
+            (self.saved.wear_mult, self.saved.fuel_mult) = (from.wear_mult, from.fuel_mult);
+        }
+        self.adopt_names();
+        self.save();
+        (self.saved.laps.len() - before.0, self.saved.shapes.len() - before.1)
+    }
+
     /// The stored layout a track name stands for: the shape of that name, else the one of the
     /// catalogue layout the name is, else the only one stored of its base track (a race named
     /// "Circuit de Barcelona-Catalunya" on the championship website → the stored Barcelona layout).

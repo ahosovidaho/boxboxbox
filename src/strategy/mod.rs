@@ -504,6 +504,28 @@ impl Strategy {
         s
     }
 
+    /// What another server measured (pit loss, wear) where nothing is known here, and its race
+    /// when none is picked here. Not the state of its race.
+    pub fn merge_learnt(&mut self, from: Saved) {
+        for (k, v) in from.calibration {
+            self.saved.calibration.entry(k).or_insert(v);
+        }
+        for (k, v) in from.pit_samples {
+            self.saved.pit_samples.entry(k).or_insert(v);
+        }
+        if self.saved.race.is_none() {
+            self.saved.race = from.race;
+        }
+        self.save();
+    }
+
+    /// Files were added from outside: nothing computed before holds any more.
+    pub fn data_added(&mut self) {
+        self.cache = None;
+        self.filled = None;
+        self.history_scanned.clear();
+    }
+
     pub fn shared(self) -> Shared {
         Arc::new(Mutex::new(self))
     }
